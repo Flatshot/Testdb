@@ -27,28 +27,31 @@ same kind of input with the same shape of answer is a duplicate.
 
 ## Live set
 
-Thirty questions in two tracks, the fourth set on the hotel schema (7
-tables, SEED 1356). **Fifteen SQL** at two tools per question, with the
-tiers named by task -- hotels and their rooms; guests; money and time;
-changing rows; procedures. Ten go back to what the third set found
-hard, each in a new task: the self-join three times (pairs listed once,
-a status for each alias, a CTE joined to itself), a test on a whole
-group in HAVING three times, a DELETE aimed at the table the rows are
-in, a view that later statements read, and statements that must carry
-every condition the task states, down to an exact timestamp. Five use a
-tool the hotel tables have not met: a row value compared with a
-two-column subquery, INTERSECT and EXCEPT, a window frame, ALTER TABLE
-... ADD COLUMN, and a unique index, one of them partial. Prompts name
-the tool but do not write the statement. **Six writable**. Three change
-rows in one statement: a DELETE from charges chosen by facts on the
-guest and the room, an UPDATE fed by GROUP BY and HAVING that must not
-touch existing members, an UPDATE of two columns picked by an overlap
-test. Three are procedures, scripts of several steps: a column added,
-filled and then used; a view of each hotel's reviews and two UPDATEs
-that read it; and duplicates cleared before two unique indexes are
-made. **Fifteen Python** at the easy level of the last fourteen sets:
-everyday tasks over plain lists and strings in the hotel's terms, no
-maths, no dicts, nothing to import.
+Thirty questions in two tracks, the first set on a NEW schema: a small
+group of veterinary clinics (7 tables, SEED 1416) replacing the hotels.
+**Fifteen SQL** at two tools per question, with the tiers named by task
+-- clinics and their vets; owners and pets; money and time; changing
+rows; procedures. About half go back to what the hotel sets found hard,
+on tables that have to be learnt afresh: the self-join twice (a vet and
+the vet they report to, two appointments that clash), the overlap of
+two half-open ranges, now times of day, in a query and again inside a
+trigger, two tests on one group in HAVING, a DELETE aimed at the table
+the rows are in, twice, and statements that must carry every condition
+and the exact value the task gives. The rest introduce the tables with
+other tools: a recursive CTE down the reporting line, NOT EXISTS with a
+join inside it, LAG over a pet's weigh-ins, a sum of quantity times
+price along a chain of four tables, two sums made separately and joined
+with an outer join, timestamps subtracted as seconds. Prompts name the
+tool but do not write the statement. **Six writable**. Three change
+rows in one statement: a DELETE from treatments chosen by facts on the
+appointment and the owner, an UPDATE that cancels the bookings of pets
+that have died, an INSERT ... SELECT that charges a month's no-shows.
+Three are procedures, scripts of several steps: a view of every bill
+and an insurer's payments inserted from it, a BEFORE INSERT trigger
+that refuses a double booking, and an owner removed from five tables in
+one transaction. **Fifteen Python** at the easy level of the last
+fifteen sets: everyday tasks over plain lists and strings, now in a
+vet's terms, no maths, no dicts, nothing to import.
 
 ### The writable stage
 
@@ -58,51 +61,49 @@ never the copy that Check answer grades.
 
 | # | Construct | What the probe reads |
 |---|---|---|
-| 10 | `DELETE FROM charges WHERE kind = ... AND charged_on >= ... AND booking_id IN (SELECT ... bookings JOIN guests JOIN rooms WHERE ...)` | charges by Spa Gardens or not, gold or not, and kind: count, total, how many dated 2026 |
-| 11 | `UPDATE guests SET tier = 'silver' WHERE tier IS NULL AND guest_id IN (SELECT ... GROUP BY guest_id HAVING COUNT(DISTINCT ...) >= 7)` | guests and the sum of their ids, by tier |
-| 12 | `UPDATE bookings SET status = ..., cancelled_at = ... WHERE status = ... AND check_in < ... AND check_out > ... AND room_id IN (...)` | bookings, cancelled_at filled, and cancelled at noon on 30 June, by status, Lakeside Lodge and the rest |
-| 13 | `ALTER TABLE guests ADD COLUMN last_stay TEXT; UPDATE guests SET last_stay = (SELECT MAX ...); UPDATE guests SET email = NULL WHERE ... OR ... IS NULL` | guests, last_stay filled with its range, emails left, emails left without a 2026 stay |
-| 14 | `CREATE VIEW hotel_scores AS SELECT ... GROUP BY hotel_id; UPDATE hotels SET stars = stars + 1 WHERE ...; UPDATE hotels SET stars = stars - 1 WHERE ...` | each hotel's stars beside its reviews and avg_score from the view |
-| 15 | `UPDATE guests SET email = NULL WHERE EXISTS (...); CREATE UNIQUE INDEX ... ON guests (email); CREATE UNIQUE INDEX ... ON bookings (room_id, check_in) WHERE status IN (...)` | guests, emails and different emails; the test guests; room 170's bookings for 19 July by status |
+| 10 | `DELETE FROM treatments WHERE kind = ... AND appt_id IN (SELECT ... appointments JOIN pets JOIN owners WHERE ...)` | treatments by kind, plus plan or not, 2026 or not: count and total |
+| 11 | `UPDATE appointments SET status = ..., cancelled_at = ... WHERE status = ... AND pet_id IN (SELECT ... WHERE died_on IS NOT NULL)` | appointments, cancelled_at filled, and cancelled at 18:00 on the last day, by status, dead pets and the rest |
+| 12 | `INSERT INTO treatments (...) SELECT appt_id, ..., CASE WHEN reason IN (...) THEN ... ELSE ... END FROM appointments WHERE status = ... AND starts_at >= ... AND starts_at < ...` | treatments by appointment status and kind; no-show fees by day at the month's end |
+| 13 | `CREATE VIEW bills AS SELECT ..., (SELECT SUM(qty * unit_cents) ...), (SELECT SUM(amount_cents) ...) FROM appointments ...; INSERT INTO payments (...) SELECT ... FROM bills JOIN pets WHERE ...` | the view's rows and totals, the payments at 16:00, Petsure bills still owing, bills owing anywhere |
+| 14 | `CREATE TRIGGER ... BEFORE INSERT ON appointments WHEN NEW.status IN (...) BEGIN SELECT RAISE(ABORT, ...) WHERE EXISTS (...); END` | which of six test appointments got in |
+| 15 | `BEGIN; DELETE FROM payments ...; DELETE FROM treatments ...; DELETE FROM appointments ...; DELETE FROM pets ...; DELETE FROM owners ...; COMMIT;` | rows left in five tables, two totals, and whether the owner is still there |
 
-15 carries a `driver_sql`, run after your script: three guests inserted,
-one with an email already taken, then a second live booking for a room
-and day that has one, a cancelled booking for the same room and day,
-and an attempt to bring the cancelled one back to life. The rules must
-refuse three of the six.
+14 and 15 carry a `driver_sql`, run after your script: six appointments
+of which two must be refused, and a ROLLBACK, which undoes anything not
+committed.
 
 | ID | Concept | Question | In GUI | Stage |
 |----|---------|----------|--------|-------|
-| Q1387 | PAIRS self-join listing each pair once | Rooms that can stand in for each other | ex 1 | 1 - Hotels and their rooms |
-| Q1388 | QUIET outer join with HAVING on COUNT(column) | Rooms February nearly forgot | ex 2 | 1 - Hotels and their rooms |
-| Q1389 | TOPRATE row value IN a two-column subquery | The best price each room ever fetched | ex 3 | 1 - Hotels and their rooms |
-| Q1390 | TWOHELD self-join with a status for each alias | Two bookings held, one let go | ex 4 | 2 - Guests |
-| Q1391 | FAITHFUL two tests in one HAVING | Guests who never try anywhere else | ex 5 | 2 - Guests |
-| Q1392 | BOTH INTERSECT and EXCEPT | Both Keswick hotels, never Spa Gardens | ex 6 | 2 - Guests |
-| Q1393 | DOUBLE HAVING on a sum, not WHERE on a row | Stays where the extras outran the room | ex 7 | 3 - Money and time |
-| Q1394 | MOVING window frame, ROWS BETWEEN | A three-month moving average of room revenue | ex 8 | 3 - Money and time |
-| Q1395 | YEARAGO CTE joined to itself | This year against last, month by month | ex 9 | 3 - Money and time |
-| Q1396 | PARKING DELETE from a child table, chosen three tables away | Gold members park free at Spa Gardens **(script)** | ex 10 | 4 - Changing rows |
-| Q1397 | SEVEN UPDATE from GROUP BY HAVING, sparing some rows | Seven hotels makes you silver **(script)** | ex 11 | 4 - Changing rows |
-| Q1398 | CLOSURE UPDATE of two columns by an overlap test | Lakeside Lodge shuts for a fortnight **(script)** | ex 12 | 4 - Changing rows |
-| Q1399 | LASTSTAY ALTER TABLE ADD COLUMN, filled and used | A column for the last stay, and a shorter mailing list **(script)** | ex 13 | 5 - Procedures |
-| Q1400 | STARS CREATE VIEW, then two UPDATEs that read it | Stars that follow the reviews **(script)** | ex 14 | 5 - Procedures |
-| Q1401 | UNIQUE unique index, and a partial one | Two rules the database keeps by itself **(script)** | ex 15 | 5 - Procedures |
-| P656 | PY3 clock text to minutes | Half past two, in minutes | py 1 | 1 - Times and numbers |
-| P657 | PY3 a percentage off, in whole cents | Fifteen per cent off | py 2 | 1 - Times and numbers |
-| P658 | PY3 range counting down | Three nights left, two, one | py 3 | 1 - Times and numbers |
-| P659 | PY4 the first item that passes, or None | The first charge over the limit | py 4 | 1 - Times and numbers |
-| P660 | PY4 differences between neighbours | What the meter says each morning | py 5 | 1 - Times and numbers |
-| P661 | PY3 split and join to tidy spaces | One space between words, none at the ends | py 6 | 2 - Text as it is typed |
-| P662 | PY3 cut to a width, dots included | A name that fits on the label | py 7 | 2 - Text as it is typed |
-| P663 | PY4 any character passes a test | Is there a number in it? | py 8 | 2 - Text as it is typed |
-| P664 | PY3 a range written as text | Rooms 101 to 105 | py 9 | 2 - Text as it is typed |
-| P665 | PY3 commas, then 'and' before the last | Ada, Hugo and Mei | py 10 | 2 - Text as it is typed |
-| P666 | PY3 position counted from one, or zero | Where am I in the queue? | py 11 | 3 - Lists and registers |
-| P667 | PY3 sorted, reversed, and sliced | The three best scores | py 12 | 3 - Lists and registers |
-| P668 | PY4 is each item at least the one before | Is the list in order? | py 13 | 3 - Lists and registers |
-| P669 | PY4 one column from a list of rows | Just the names from the register | py 14 | 3 - Lists and registers |
-| P670 | PY4 longest run, carrying two counts | The longest run of nights let | py 15 | 3 - Lists and registers |
+| Q1402 | BOSS self-join to a parent row, kept by LEFT JOIN | Who answers to whom | ex 1 | 1 - Clinics and their vets |
+| Q1403 | UNDER recursive CTE down a hierarchy | Everyone under Ruth Jessop | ex 2 | 1 - Clinics and their vets |
+| Q1404 | CLASH self-join with a half-open overlap test | One vet, two animals, the same minutes | ex 3 | 1 - Clinics and their vets |
+| Q1405 | UNSEEN NOT EXISTS with a join inside | Owners whose animals have never been in | ex 4 | 2 - Owners and pets |
+| Q1406 | HOUSE WHERE on rows, two tests in HAVING | A house full of different animals | ex 5 | 2 - Owners and pets |
+| Q1407 | GROWTH LAG over visit order, NULLs filtered first | A puppy on the scales | ex 6 | 2 - Owners and pets |
+| Q1408 | BILLED SUM of qty times price down a four-table chain | What each clinic billed in 2026 | ex 7 | 3 - Money and time |
+| Q1409 | OWING two CTE sums, LEFT JOIN and COALESCE | September's bills that are not settled | ex 8 | 3 - Money and time |
+| Q1410 | MINUTES strftime seconds subtracted | How long a visit lasts | ex 9 | 3 - Money and time |
+| Q1411 | CHIPFREE DELETE from a child table, chosen three tables away | Microchips are free on the plus plan **(script)** | ex 10 | 4 - Changing rows |
+| Q1412 | LATE UPDATE of two columns with an exact timestamp | Appointments for animals that have died **(script)** | ex 11 | 4 - Changing rows |
+| Q1413 | NOSHOW INSERT SELECT with CASE over a month of timestamps | A fee for not turning up **(script)** | ex 12 | 4 - Changing rows |
+| Q1414 | CLAIMS CREATE VIEW, then INSERT from it | A view of every bill, and Petsure settles up **(script)** | ex 13 | 5 - Procedures |
+| Q1415 | DIARY BEFORE INSERT trigger with RAISE on an overlap | No vet in two places at once **(script)** | ex 14 | 5 - Procedures |
+| Q1416 | FORGET five DELETEs in foreign-key order, one transaction | An owner asks to be forgotten **(script)** | ex 15 | 5 - Procedures |
+| P671 | PY3 two decimal places, always | Grams on the scales, kilos on the card | py 1 | 1 - Numbers at the surgery |
+| P672 | PY3 add minutes to a clock time | When does the appointment end? | py 2 | 1 - Numbers at the surgery |
+| P673 | PY4 the last value that is not None | The last weight on record | py 3 | 1 - Numbers at the surgery |
+| P674 | PY4 sum of quantity times price | Adding up the bill | py 4 | 1 - Numbers at the surgery |
+| P675 | PY3 a percentage, guarding the division | What share turned up? | py 5 | 1 - Numbers at the surgery |
+| P676 | PY3 right length and all digits | Is that a microchip number? | py 6 | 2 - Words on the record |
+| P677 | PY3 the last word of a name | Filed under the surname | py 7 | 2 - Words on the record |
+| P678 | PY3 capital first letter, rest untouched | A note that starts with a capital | py 8 | 2 - Words on the record |
+| P679 | PY3 a or an, by the first letter | A dog, an iguana | py 9 | 2 - Words on the record |
+| P680 | PY3 the text between two markers | The warning in square brackets | py 10 | 2 - Words on the record |
+| P681 | PY3 max with a key | The longest name on the list | py 11 | 3 - Lists in the diary |
+| P682 | PY4 unpack pairs and add the differences | Minutes booked in a morning | py 12 | 3 - Lists in the diary |
+| P683 | PY3 enumerate from one | The waiting list, numbered | py 13 | 3 - Lists in the diary |
+| P684 | PY3 going round a list with % | The vets take turns | py 14 | 3 - Lists in the diary |
+| P685 | PY4 the latest match in a list of rows | When was that pet last in? | py 15 | 3 - Lists in the diary |
 
 ## Retired
 
@@ -411,6 +412,36 @@ they still count as asked.
 | Q729 | VIEW views | Stop, do not delete **(script)** | - | retired |
 | Q730 | IDX partial index | One open admission per patient **(script)** | - | retired |
 | Q731 | TMP temp tables | Scratch space that leaves no trace **(script)** | - | retired |
+| Q1387 | PAIRS self-join listing each pair once | Rooms that can stand in for each other | - | retired |
+| Q1388 | QUIET outer join with HAVING on COUNT(column) | Rooms February nearly forgot | - | retired |
+| Q1389 | TOPRATE row value IN a two-column subquery | The best price each room ever fetched | - | retired |
+| Q1390 | TWOHELD self-join with a status for each alias | Two bookings held, one let go | - | retired |
+| Q1391 | FAITHFUL two tests in one HAVING | Guests who never try anywhere else | - | retired |
+| Q1392 | BOTH INTERSECT and EXCEPT | Both Keswick hotels, never Spa Gardens | - | retired |
+| Q1393 | DOUBLE HAVING on a sum, not WHERE on a row | Stays where the extras outran the room | - | retired |
+| Q1394 | MOVING window frame, ROWS BETWEEN | A three-month moving average of room revenue | - | retired |
+| Q1395 | YEARAGO CTE joined to itself | This year against last, month by month | - | retired |
+| Q1396 | PARKING DELETE from a child table, chosen three tables away | Gold members park free at Spa Gardens **(script)** | - | retired |
+| Q1397 | SEVEN UPDATE from GROUP BY HAVING, sparing some rows | Seven hotels makes you silver **(script)** | - | retired |
+| Q1398 | CLOSURE UPDATE of two columns by an overlap test | Lakeside Lodge shuts for a fortnight **(script)** | - | retired |
+| Q1399 | LASTSTAY ALTER TABLE ADD COLUMN, filled and used | A column for the last stay, and a shorter mailing list **(script)** | - | retired |
+| Q1400 | STARS CREATE VIEW, then two UPDATEs that read it | Stars that follow the reviews **(script)** | - | retired |
+| Q1401 | UNIQUE unique index, and a partial one | Two rules the database keeps by itself **(script)** | - | retired |
+| P656 | PY3 clock text to minutes | Half past two, in minutes | - | retired |
+| P657 | PY3 a percentage off, in whole cents | Fifteen per cent off | - | retired |
+| P658 | PY3 range counting down | Three nights left, two, one | - | retired |
+| P659 | PY4 the first item that passes, or None | The first charge over the limit | - | retired |
+| P660 | PY4 differences between neighbours | What the meter says each morning | - | retired |
+| P661 | PY3 split and join to tidy spaces | One space between words, none at the ends | - | retired |
+| P662 | PY3 cut to a width, dots included | A name that fits on the label | - | retired |
+| P663 | PY4 any character passes a test | Is there a number in it? | - | retired |
+| P664 | PY3 a range written as text | Rooms 101 to 105 | - | retired |
+| P665 | PY3 commas, then 'and' before the last | Ada, Hugo and Mei | - | retired |
+| P666 | PY3 position counted from one, or zero | Where am I in the queue? | - | retired |
+| P667 | PY3 sorted, reversed, and sliced | The three best scores | - | retired |
+| P668 | PY4 is each item at least the one before | Is the list in order? | - | retired |
+| P669 | PY4 one column from a list of rows | Just the names from the register | - | retired |
+| P670 | PY4 longest run, carrying two counts | The longest run of nights let | - | retired |
 | Q1372 | ABOVE window AVG per partition, no ORDER BY | Rooms priced well above their own hotel | - | retired |
 | Q1373 | FIRST ROW_NUMBER partitioned by two columns | How each hotel's guests first found it | - | retired |
 | Q1374 | CALENDAR recursive CTE of dates, outer-joined | Abbey Steps, night by night, to the end | - | retired |
@@ -3034,7 +3065,7 @@ they still count as asked.
   last n of a log including none, rooms not in another list, repeats
   dropped in order, two lists zipped into lines, a list cut into tables
   of n.
-- **Q1387-Q1401 and P656-P670** current set, the fourth on the hotel
+- **Q1387-Q1401 and P656-P670** retired set, the fourth and last on the hotel
   schema. Ten SQL questions that return to what the third set found hard
   and five on tools new to these tables. Reading: interchangeable rooms
   by a self-join that lists each of 84 pairs once, rooms with fewer than
@@ -3065,3 +3096,40 @@ they still count as asked.
   and an 'and'; a place in a queue, the three best scores, whether a
   list is in order, one column from a list of rows, the longest run of
   nights let.
+- **Q1402-Q1416 and P671-P685** current set, on a NEW schema: a small
+  group of veterinary clinics (7 tables, SEED 1416) replacing the hotels
+  after four sets. Six clinics, one that closes and one that opens during
+  the data; 25 vets, each but a partner reporting to another vet, up to
+  three steps below the partner; owners with a NULL plan and a NULL email;
+  pets with a species, a NULL insurer, a NULL microchip and a NULL
+  died_on; appointments as half-open ranges of time in a vet's diary with
+  a status (booked, attended, cancelled, no_show) and sometimes a weight;
+  treatments as bill lines of a quantity and a unit price; payments in
+  which a negative amount is a refund and an insurer pays weeks later.
+  Cancelled appointments keep their times and some are given away again,
+  and 72 pairs of live appointments really do clash. Nine reading and six
+  writable, prompts naming the tool but not the statement. Reading: each
+  vet beside the vet they report to by a self-join kept whole with LEFT
+  JOIN, everyone under one partner by a recursive CTE, the 72 clashes by
+  a self-join with the overlap test, owners none of whose pets has been
+  seen by NOT EXISTS with a join inside, households of three living pets
+  of three species by WHERE and a two-part HAVING, a puppy's gains from
+  weigh-in to weigh-in by LAG, what each clinic billed in 2026 by SUM of
+  qty times unit_cents down four tables, September's unsettled bills by
+  two CTE sums with a LEFT JOIN and COALESCE, and the length of a visit
+  by strftime seconds. Changing rows: plus-plan owners' 2026 microchip
+  lines deleted from treatments by way of appointments, pets and owners;
+  seven bookings of dead pets cancelled with an exact timestamp and their
+  history left alone; a fee inserted for each of September's 36 no-shows
+  with a CASE and a half-open month. Procedures: a bills view and 138
+  Petsure payments inserted from it; a BEFORE INSERT trigger with RAISE
+  that refuses an overlapping live appointment, tested by six inserts;
+  and one owner's payments, treatments, appointments, pets and own row
+  deleted children first in a transaction, proved by a ROLLBACK. Python,
+  everyday tasks in a vet's terms: grams as kilos to two places, minutes
+  added to a clock time, the last weight that is not None, a bill from
+  quantity times price, a guarded percentage; a microchip number
+  checked, the last word of a name, a capital first letter with the rest
+  untouched, a or an, the text between brackets; the longest name by a
+  key, minutes from pairs of times, enumerate from one, turns with %,
+  the latest matching row.

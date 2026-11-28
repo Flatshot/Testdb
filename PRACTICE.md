@@ -1,92 +1,102 @@
 # SQL and Python practice exercises
 
-Thirty questions in two tabs. **Fifteen SQL** on the hotel schema, the fourth
-set on it. Ten questions go back to what the third set found hard, each in a new
-task: a table joined to itself, a test on a whole group in HAVING, a DELETE
-aimed at the table the rows are really in, a view that later statements read,
-and carrying every condition a task states into the statement, down to the exact
-value. Five use a tool these tables have not met: a row value, INTERSECT and
-EXCEPT, a window frame, ALTER TABLE ... ADD COLUMN, and a unique index. Two
-tools per question, with the tiers named by task. Nine read the data and **six
-change it**: three single statements and three procedures of several steps. The
-prompts name the tool but do not write the statement. **Fifteen Python** at the
-easy level of the last fourteen sets: everyday tasks over plain lists and
-strings in the hotel's terms, with no maths, no dicts and nothing to import.
+Thirty questions in two tabs. **Fifteen SQL** on a NEW schema, a small group of
+veterinary clinics, which replaces the hotels. About half the questions go back
+to what the hotel sets found hard, on tables that have to be learnt afresh: a
+table joined to itself, two ranges that overlap (now times of day), a test on a
+whole group in HAVING, a DELETE aimed at the table the rows are really in, and
+carrying every condition a task states into the statement, down to the exact
+value. The rest introduce the new tables with other tools: a recursive CTE, NOT
+EXISTS, LAG, a sum of quantity times price, two sums joined with an outer join,
+timestamps as seconds. Two tools per question, with the tiers named by task.
+Nine read the data and **six change it**: three single statements and three
+procedures of several steps. The prompts name the tool but do not write the
+statement. **Fifteen Python** at the easy level of the last fifteen sets:
+everyday tasks over plain lists and strings, now in a vet's terms, with no
+maths, no dicts and nothing to import.
 
-**The database is the one the last three sets used.** If the app offers to
-re-seed when it starts, accept; from a terminal it is `python seed.py`.
-
-**The four statuses of a booking are 'booked', 'stayed', 'cancelled' and
-'no_show'**, and there are no others: a booking not yet arrived is 'booked', and
-one that was slept in is 'stayed', whether the guest has left or is still in the
-house.
+**The database has changed**: the hotel tables are gone and seven new ones are
+in their place. If the app says the database is from an earlier schema and
+offers to re-seed when it starts, accept; from a terminal it is `python
+seed.py`.
 
 | Stage | SQL questions |
 |---|---|
-| 1 - Hotels and their rooms | 1-3 |
-| 2 - Guests | 4-6 |
+| 1 - Clinics and their vets | 1-3 |
+| 2 - Owners and pets | 4-6 |
 | 3 - Money and time | 7-9 |
 | 4 - Changing rows | 10-12 |
 | 5 - Procedures | 13-15 |
 
 | Stage | Python questions |
 |---|---|
-| 1 - Times and numbers | 1-5 |
-| 2 - Text as it is typed | 6-10 |
-| 3 - Lists and registers | 11-15 |
+| 1 - Numbers at the surgery | 1-5 |
+| 2 - Words on the record | 6-10 |
+| 3 - Lists in the diary | 11-15 |
 
 ## The schema
 
-Seven tables. `hotels` are the 8 sites, each in a `town` with a
-star rating, opened on a date and perhaps closed. `rooms` belong to a
-hotel: a `room_no` as written on the door, a `floor`, a `kind` (single,
-twin, double, family or suite), how many it `sleeps`, and `rack_cents`,
-the list price for one night. `guests` are people: a `country` code, an
-`email` that may be NULL, a loyalty `tier` (silver, gold, or NULL for the
-many who are not in the scheme) and the day they `joined_on`. `bookings`
-is the centre: a guest, a room, when it was `booked_at`, a `check_in` and
-a `check_out` date, the `adults` and `children`, the `channel` it came
-through (web, phone, agent or walk_in), `rate_cents` -- the price agreed
-per night, which is not always the list price -- a `status`, and a
-`cancelled_at` that is NULL unless it was cancelled. `charges` are the
-extras put on a room during a stay: breakfast, bar, restaurant, spa,
-parking, laundry. `payments` are money against a booking, with a
-NEGATIVE amount for a refund. `reviews` are at most one per booking: a
-`score` from 1 to 5 and perhaps a `headline`. Double-click a table in the
+Seven tables. `clinics` are the 6 sites, each in a `town`, opened on a date and
+perhaps closed. `vets` work at one clinic: a `grade` (partner, senior, vet or
+graduate), the day they were `hired_on`, a `left_on` that is NULL while they are
+employed, and `reports_to`, which is the `vet_id` of ANOTHER vet -- the table
+points at itself -- and is NULL for a partner. `owners` are people: a `town`, an
+`email` that may be NULL, a care `plan` (basic, plus, or NULL for the many who
+have none) and the day they `registered_on`. `pets` belong to one owner: a
+`species` (dog, cat, rabbit, bird or reptile), a `sex`, the day they were
+`born_on`, a `died_on` that is NULL for the living, a `microchip` number that
+may be NULL, and an `insurer` (Petsure, Tailwind, Fourpaws, or NULL for the
+uninsured). `appointments` is the centre: a pet, a vet, when it was `booked_at`,
+a `starts_at` and an `ends_at`, a `reason` (checkup, vaccination, illness,
+injury, dental, surgery or emergency), a `status`, a `cancelled_at` that is NULL
+unless it was cancelled, and `weight_g`, the pet's weight in grams if it was
+weighed that day. `treatments` are the lines of the bill for a visit: a `kind`,
+a `qty` and `unit_cents`, the price of one. `payments` are money against an
+appointment, with a NEGATIVE amount for a refund. Double-click a table in the
 left pane to see its columns.
 
-**A stay is a half-open range.** `check_in` is the first night and
-`check_out` is the morning the guest leaves, so the number of nights is
-`check_out` minus `check_in`, a guest is in the house on night `d` when
-`check_in <= d AND check_out > d`, and a room can be let again on the day
-its last guest leaves.
+**The chain is four links long.** A payment or a treatment knows only its
+appointment; the appointment knows its pet and its vet; the pet knows its owner
+and the vet their clinic. An appointment has no clinic and no owner of its own:
+the clinic is the vet's, the owner is the pet's.
 
-**Status.** 'stayed' means the guest arrived, and includes the guests
-still in the house when the data ends. 'booked' is a stay that had not
-begun by then. 'cancelled' bookings keep their dates, so they can
-overlap whoever took the room next. 'no_show' is a guest who never
-came; the room was held for them.
+**An appointment is a half-open range of time.** `starts_at` is the minute it
+begins and `ends_at` the minute the vet is free again, both on the same day. A
+vet is busy at time `t` when `starts_at <= t AND ends_at > t`, one appointment
+may begin the very minute another ends, and two overlap when each starts before
+the other ends.
 
-**Dates and times are text**: 'YYYY-MM-DD' for dates, 'YYYY-MM-DD HH:MM'
-for timestamps. They compare correctly as text; `julianday()` turns either
-into a number of days you can subtract, and `date()` cuts a timestamp to
-its day.
+**Status.** There are four and no others. 'attended' means the visit happened.
+'booked' is an appointment that was not yet due when the data ends. 'cancelled'
+appointments keep their times, so they can overlap whoever took the slot next.
+'no_show' is an owner who never came. Only attended appointments have
+treatments.
 
-**The data ends at 2026-06-30 23:59.** Nothing later has happened:
-1,867 bookings are for stays that have not begun, 82 guests
-are in the house on the last night with their bills not yet settled, and
-every question that touches the edge says which side of it to stand on.
+**A line of a bill costs `qty * unit_cents`.** Most quantities are 1, which is
+what makes forgetting the multiplication hard to notice.
 
-**The definition of a table**, with its CHECKs and UNIQUE constraints,
-is in `schema.sql`.
+**Dates and times are text**: 'YYYY-MM-DD' for dates, 'YYYY-MM-DD HH:MM' for
+timestamps. They compare correctly as text, but a timestamp is LONGER than a
+date, so '2026-09-30 10:15' sorts after '2026-09-30'. `date()` cuts a timestamp
+to its day, `julianday()` turns either into a number of days, and
+`strftime('%s', ...)` into a whole number of seconds.
+
+**The data ends at 2026-09-30 23:59.** Nothing later has happened: 230
+appointments are booked for October and November, insurers have not yet paid for
+many of September's visits, and every question that touches the edge says which
+side of it to stand on.
+
+**The definition of a table**, with its CHECKs and UNIQUE constraints, is in
+`schema.sql`.
 
 ## The writable stage
 
-Questions 10 to 15 change the data. 10 to 12 are one statement each: a DELETE
-and two UPDATEs. 13 to 15 are **procedures**. SQLite has no CREATE PROCEDURE,
-variables, loops or TRY/CATCH; what it has instead is a script whose steps
-depend on each other, the view, which is a query stored under a name, and the
-index, which is a rule stored in the database and enforced from then on.
+Questions 10 to 15 change the data. 10 to 12 are one statement each: a DELETE,
+an UPDATE and an INSERT. 13 to 15 are **procedures**. SQLite has no CREATE
+PROCEDURE, variables, loops or TRY/CATCH; what it has instead is the view, which
+is a query stored under a name, the trigger body, which is stored in the
+database and runs when something calls it, and the transaction, whose steps all
+happen or none do.
 
 **How they run.** Press Run and your script executes, statement by statement, in
 a private in-memory copy of the database. Nothing you write can reach the real
@@ -100,83 +110,84 @@ Check always grades a fresh copy, so nothing you ran earlier can affect the
 grade.
 
 **Start each statement on a new line.** The script is split where a line ends a
-complete statement. A statement may run over several lines.
+complete statement, so `BEGIN;` and `COMMIT;` get lines of their own. A
+statement may run over several lines, and a CREATE TRIGGER, with the semicolons
+inside its body, is kept whole.
 
-**Run it twice and it fails.** After a script that adds a column, creates a view
-or creates an index, a second Run stops because the first one's is still there:
-press Reset. A statement that breaks a CHECK or a foreign key stops the script
-at that statement, and whatever ran before it has already happened.
+**Transactions.** `BEGIN;` opens one and `COMMIT;` makes everything since
+permanent. The sandbox does not commit for you. After a script that creates a
+view or a trigger, a second Run fails because the first one's is still there:
+press Reset. The same goes for a script that stopped half-way with its
+transaction open.
 
 **Before a DELETE or an UPDATE, run its WHERE as a SELECT COUNT(*).** The
-figures to expect are in the list below: 34 charges in question 10, 176 guests
-in question 11, 46 bookings in question 12.
+figures to expect are in the list below: 5 treatments in question 10, 7
+appointments in question 11, 36 no-shows in question 12.
 
-**Driver statements.** Question 15 runs six statements *after* your script.
-Three guests are inserted: one with an email another guest has, one with no
-email, one with a new email. Then, for room 170 on 2026-07-19, which has a live
-booking already: a second live booking, a cancelled booking, and an UPDATE that
-tries to turn the cancelled one back into a live one. The first, fourth and
-sixth must be refused. Questions 10 to 14 are graded on what your script leaves
-behind.
+**Driver statements.** Question 14 inserts six appointments *after* your script,
+all with a booked_at of '2026-09-30 20:00'. Five are for Daniel Hartley (vet 8),
+who has a live appointment on 2026-10-05 from 14:00 to 16:00 and a cancelled one
+on 2026-10-06 from 16:05 to 16:50: 15:00 to 15:30 on the 5th, 16:00 to 16:20 on
+the 5th, 16:10 to 16:30 on the 6th, 13:50 to 14:10 on the 5th, and 15:00 to
+15:30 on the 5th again but with status 'cancelled'. The sixth is 15:00 to 15:30
+on the 5th for another vet. The first and the fourth must be refused. Question
+15 issues a `ROLLBACK`: committed work stands, and a transaction left open is
+undone. Questions 10 to 13 are graded on what your script leaves behind.
 
 | # | Construct |
 |---|---|
-| 10 | `DELETE FROM charges WHERE kind = '...' AND charged_on >= '...' AND booking_id IN (SELECT b.booking_id FROM bookings b JOIN guests g ON ... JOIN rooms r ON ... WHERE g.tier = '...' AND r.hotel_id = 5)` |
-| 11 | `UPDATE guests SET tier = 'silver' WHERE tier IS NULL AND guest_id IN (SELECT b.guest_id FROM bookings b JOIN rooms r ON ... WHERE b.status = '...' GROUP BY b.guest_id HAVING COUNT(DISTINCT r.hotel_id) >= 7)` |
-| 12 | `UPDATE bookings SET status = 'cancelled', cancelled_at = '...' WHERE status = '...' AND check_in < '...' AND check_out > '...' AND room_id IN (SELECT room_id FROM rooms WHERE hotel_id = 7)` |
-| 13 | `ALTER TABLE guests ADD COLUMN last_stay TEXT; UPDATE guests SET last_stay = (SELECT MAX(b.check_out) FROM bookings b WHERE b.guest_id = guests.guest_id AND ...); UPDATE guests SET email = NULL WHERE last_stay < '...' OR last_stay IS NULL` |
-| 14 | `CREATE VIEW hotel_scores AS SELECT r.hotel_id, COUNT(*) AS reviews, AVG(v.score) AS avg_score FROM reviews v JOIN bookings b ON ... JOIN rooms r ON ... GROUP BY r.hotel_id; UPDATE hotels SET stars = stars + 1 WHERE stars < 5 AND hotel_id IN (SELECT hotel_id FROM hotel_scores WHERE ...); UPDATE hotels SET stars = stars - 1 WHERE stars > 2 AND hotel_id IN (SELECT hotel_id FROM hotel_scores WHERE ...)` |
-| 15 | `UPDATE guests SET email = NULL WHERE EXISTS (SELECT 1 FROM guests o WHERE o.email = guests.email AND o.guest_id < guests.guest_id); CREATE UNIQUE INDEX ... ON guests (email); CREATE UNIQUE INDEX ... ON bookings (room_id, check_in) WHERE status IN ('...', '...')` |
+| 10 | `DELETE FROM treatments WHERE kind = '...' AND appt_id IN (SELECT a.appt_id FROM appointments a JOIN pets p ON ... JOIN owners o ON ... WHERE o.plan = '...' AND a.starts_at >= '...')` |
+| 11 | `UPDATE appointments SET status = 'cancelled', cancelled_at = '...' WHERE status = '...' AND pet_id IN (SELECT pet_id FROM pets WHERE died_on IS NOT NULL)` |
+| 12 | `INSERT INTO treatments (appt_id, kind, qty, unit_cents) SELECT appt_id, '...', 1, CASE WHEN reason IN ('...', '...') THEN ... ELSE ... END FROM appointments WHERE status = '...' AND starts_at >= '...' AND starts_at < '...'` |
+| 13 | `CREATE VIEW bills AS SELECT a.appt_id, a.pet_id, a.starts_at, COALESCE((SELECT SUM(t.qty * t.unit_cents) FROM treatments t WHERE ...), 0) AS billed_cents, COALESCE((SELECT SUM(...) FROM payments ...), 0) AS paid_cents FROM appointments a WHERE ...; INSERT INTO payments (...) SELECT b.appt_id, '...', b.billed_cents - b.paid_cents, '...' FROM bills b JOIN pets p ON ... WHERE ...` |
+| 14 | `CREATE TRIGGER ... BEFORE INSERT ON appointments WHEN NEW.status IN ('...', '...') BEGIN SELECT RAISE(ABORT, '...') WHERE EXISTS (SELECT 1 FROM appointments a WHERE a.vet_id = NEW.vet_id AND a.status IN (...) AND a.starts_at < NEW.ends_at AND NEW.starts_at < a.ends_at); END` |
+| 15 | `BEGIN; DELETE FROM payments WHERE appt_id IN (SELECT appt_id FROM appointments WHERE pet_id IN (SELECT pet_id FROM pets WHERE owner_id = 112)); DELETE FROM treatments WHERE ...; DELETE FROM appointments WHERE ...; DELETE FROM pets WHERE ...; DELETE FROM owners WHERE ...; COMMIT;` |
 
 ## Things the data does on purpose
 
-- **8 hotels in four towns, with 176 rooms between them.** Many rooms are alike:
-  84 pairs share a hotel, a kind, a floor and a list price, 27 of them at
-  Lakeside Lodge, and a self-join that does not order the pair finds 168,
-  question 1.
-- **February is quiet.** Eleven rooms had fewer than two stays arriving in
-  February 2026, and one of them, 312 at Spa Gardens, had none, the zero
-  question 2 has to show as 0.
-- **A room's top rate is often an ordinary rate somewhere else.** Fellfoot Inn's
-  fourteen rooms reached their best price on 25 stays; 129 stays there were at a
-  rate that is the record for one room or another, question 3.
-- **39 times a guest held two bookings for the same arrival day, cancelled one
-  and stayed in the other.** In 24 of them the stay was the cheaper of the two.
-  Five more cancelled bookings share a guest and a day with a booking that was
-  itself cancelled or has not arrived, question 4.
-- **Only 37 guests have kept to one hotel, and only five of those have stayed
-  three times or more.** 1,635 pairs of guest and hotel have three stays or
-  more, which is what question 5 counts if it is grouped by both.
-- **286 guests have stayed at both Keswick hotels, 37 of them never at Spa
-  Gardens.** 223 have stayed at one or the other and never at Spa Gardens,
+- **6 clinics and 25 vets.** Mill Lane Vets closed on 2026-04-30 and its three
+  vets left that day; Old Forge Vets opened on 2025-10-01. One vet, Zoe Abbott,
+  has not started yet and has no appointment at all.
+- **Every vet but the six partners reports to another vet**, question 1. The
+  line runs two steps below the partner at the two smallest clinics and three at
+  the other four, Hillcrest among them, question 2.
+- **Appointment ids follow the order of BOOKING, not of the visits.** An
+  appointment made weeks ahead has a lower id than one made on the day, so
+  sorting by appt_id is not sorting by time, question 6.
+- **Cancelled appointments keep their times**, and about half of those slots
+  were given to another animal, so a cancelled appointment often overlaps a live
+  one. Live appointments should not overlap each other, but emergencies are
+  squeezed in: 72 pairs of attended appointments clash. 1,260 times one attended
+  appointment begins the very minute another ends, which is not a clash,
+  question 3.
+- **70 owners have no pet on the books, and 173 pets have never had an
+  appointment.** 93 owners have pets none of which has ever been seen; another
+  27 have one unseen pet and another that has been in, question 4.
+- **108 pets have died.** 76 owners have three or more pets of three or more
+  species; for nine of them that is only true if the dead are counted, question
+  5. Seven dead pets still have an appointment booked, question 11.
+- **A pet is weighed at about three attended visits in four.** Charlie, pet 288,
+  a dog born in May 2025, has fourteen weigh-ins and five other appointments,
   question 6.
-- **Charges exist only on stays.** Sixteen stays ran up extras of more than
-  twice the cost of the room; only three did it with a single charge, question
-  7.
-- **Eighteen months of stays, January 2025 to June 2026**, with room revenue
-  from 14,211,150 cents in February 2025 to 33,071,850 in July 2025, question 8.
-  2026 is ahead of 2025 in every month from January to May and 15 stays behind
-  in June, question 9.
-- **Gold members at Spa Gardens have 129 parking charges, 34 of them dated
-  2026**, 61,200 cents, question 10.
-- **225 guests have stayed at seven or more different hotels.** 176 are in no
-  tier, 37 are silver already and 12 are gold, question 11.
-- **Lakeside Lodge has 280 bookings not yet arrived. 46 of them include a night
-  between 3 and 16 August 2026**: 38 arrive in that fortnight and eight arrive
-  before it and are still there. Five more check out on the 3rd and two check in
-  on the 17th, and are not affected, question 12.
-- **99 of the 1,600 guests have never stayed, 82 of them with an email.**
-  Another 145 guests with an email last left before 2026, question 13.
-- **Average review scores run from 3.202 at Fellfoot Inn to 4.6 at Spa
-  Gardens.** Castle View has 4.115 from 723 reviews and Lakeside Lodge 4.193
-  from 513; The Old Mill's 3.777 and Station House's 3.753 are below 3.78 and
-  Harbour Lights' 3.794 is not, question 14.
-- **One email address is on two guests**, 870 and 1502, both called Ottilie
-  Bianchi. 279 guests have no email. No room has two live bookings arriving on
-  the same day, but 655 times a room and a day are shared by two bookings of
-  which at least one is cancelled or a no-show, question 15.
-- **The data ends at 2026-06-30 23:59**, so a booking with status 'booked' is
-  always in the future, the latest of them arriving in February 2027.
+- **Most quantities are 1, but not all**: medication comes in quantities up to 4
+  and vaccines up to 2, so the sum of unit_cents is about a tenth short of what
+  was billed, question 7. 357 attended appointments were free re-checks with no
+  treatment at all.
+- **Not every bill is paid.** 1,134 attended appointments have been billed more
+  than has been paid, 93 of them from September 2026, when insurers have not yet
+  settled; 38 of those 93 have no payment row at all, question 8. Petsure's
+  animals account for 160 of the unpaid bills, 138 of them from before
+  September, question 13.
+- **289 payments are negative.** A refund is a negative payment: a surgery
+  deposit returned after a cancellation, or one line of a bill given back.
+- **Owners on the plus plan were charged for 7 microchips, 5 of them in 2026**,
+  question 10.
+- **812 appointments were no-shows, 36 of them in September 2026 and 4 of those
+  on the 30th**, which a careless date test loses, question 12.
+- **Joanna Zielinski, owner 112, has 3 pets, 65 appointments, 95 treatment lines
+  and 70 payments**, question 15.
+- **The data ends at 2026-09-30 23:59**, so an appointment with status 'booked'
+  is always in the future, the latest of them on 13 November 2026.
 
 ## How the Python questions are graded
 
@@ -184,17 +195,17 @@ Every question in this set is a **function**: the editor defines a function with
 the name the question gives, Run calls it once for each test input and shows
 every call and its result in the output pane, and Check compares each result
 with the reference function's. Values are compared, not their printed form --
-but the type counts: a tuple is not a list, 8500.0 is not 8500, and the string
-'yes' is not True. A function that prints its answer instead of returning it
-returns None, and None matches nothing. The inputs are everyday values in the
-hotel's terms: clock times, cents and meter readings for questions 1 to 5, text
-as guests and staff type it for 6 to 10, lists of names, scores and rooms for 11
-to 15. Each prompt shows one or two example calls with their answers, and Run
-adds a few more, including the empty list or the edge the question warns about.
+but the type counts: a tuple is not a list, 90.0 is not 90, and the string 'yes'
+is not True. A function that prints its answer instead of returning it returns
+None, and None matches nothing. The inputs are everyday values in a vet's terms:
+grams, clock times and cents for questions 1 to 5, text as it is typed on a
+record for 6 to 10, lists of names, times and visits for 11 to 15. Each prompt
+shows one or two example calls with their answers, and Run adds a few more,
+including the empty list or the edge the question warns about.
 
-**Nothing needs importing in this set.** Question 4 returns None when nothing
-passes, question 14 is given a list of lists, and questions 8 and 13 return True
-or False, not 1 or 0.
+**Nothing needs importing in this set.** Questions 3 and 15 return None when
+there is nothing to find, questions 4, 12 and 15 are given a list of small
+lists, and question 6 returns True or False.
 
 Your code runs in a separate interpreter with a five-second limit, so a loop
 that never ends is stopped and reported, not fatal. It cannot see the database,
@@ -203,470 +214,466 @@ of the line above.
 
 # SQL
 
-## 1 - Hotels and their rooms (3)
+## 1 - Clinics and their vets (3)
 
-A table joined to itself with each pair listed once, an outer join whose count
-is tested in HAVING, and a row value: two columns compared at once with a
-subquery that returns two.
+A table that points at itself, read with a self-join and then with a recursive
+CTE, and two appointments in one diary that overlap: a self-join with the
+half-open overlap test.
 
-1. **Rooms that can stand in for each other** (Q1387)
+1. **Who answers to whom** (Q1402)
 
-   When a room is out of order the desk moves its guest to one exactly like it.
-   List every pair of interchangeable rooms: two different rooms in the same
-   hotel, of the same kind, on the same floor, with the same list price
-   (rack_cents). A self-join again: rooms joined to itself under two aliases.
-   Last time the dates said which copy played which part. Here nothing does, and
-   a plain 'not the same room' lists every pair twice, once each way round. Each
-   pair must appear once, the room with the lower room_id first.
+   Every vet but a partner reports to another vet: the reports_to column of vets
+   holds that vet's vet_id, and is NULL for a partner. List all 25 vets with
+   their grade and the NAME of the vet they report to. The name is in the same
+   table, so vets is joined to itself under two aliases, one playing the vet and
+   one the boss. A partner has nobody above them and must still be in the list,
+   with NULL for the boss: which kind of join keeps a row that finds no match?
 
-   *Return: hotel, first_room, second_room, rack_cents -- the hotel's name and the two room_no values*
+   *Return: vet, grade, boss -- two names and a grade*
 
-2. **Rooms February nearly forgot** (Q1388)
+2. **Everyone under Ruth Jessop** (Q1403)
 
-   February is the quiet month. Which rooms, in any hotel, had fewer than two
-   stays (status 'stayed') ARRIVING in February 2026 -- check_in from 2026-02-01
-   up to but not including 2026-03-01? A room with no such stay at all belongs
-   in the answer, with 0. Two things met before, now together: an outer join
-   from the rooms, with the conditions on the booking written where an empty
-   room survives them, and a test on the group's count, which belongs in HAVING.
-   Mind what you count: one of the two ways of counting gives an empty room 1.
+   Ruth Jessop (vet_id 10) is the partner at Hillcrest. List every vet below her
+   at any depth: those who report to her are at depth 1, those who report to
+   them at depth 2, and so on down. Ruth herself is not in the list. One
+   self-join reaches one level; nobody knows in advance how many levels there
+   are. A recursive CTE (WITH RECURSIVE) starts from the rows at depth 1 and
+   keeps joining vets to what it has found so far, adding 1 to the depth each
+   time, until a pass finds nobody.
 
-   *Return: hotel, room_no, stays -- hotel is its name*
+   *Return: vet, grade, depth -- vet is the name*
 
-3. **The best price each room ever fetched** (Q1389)
+3. **One vet, two animals, the same minutes** (Q1404)
 
-   For each room at Fellfoot Inn (hotel 8), find the stay or stays (status
-   'stayed') that paid the highest rate_cents that room has ever been let for. A
-   room whose top rate was paid more than once has a row for each of those
-   stays. A grouped query gives each room its top rate. The bookings wanted are
-   those that match it on BOTH things at once, the room and the rate. A row
-   value -- two columns in brackets -- can be compared with a subquery that
-   returns two columns.
+   A vet can be with only one animal at a time, but emergencies get squeezed in.
+   Find every pair of appointments, both with status 'attended', that belong to
+   the same vet and overlap in time. An appointment is a half-open range from
+   starts_at to ends_at: one that begins at the very minute another ends does
+   NOT overlap it, and that happens over a thousand times. A self-join with the
+   overlap test: each of the two starts before the other ends. Each pair once,
+   the lower appt_id first.
 
-   *Return: room_no, booking_id, check_in, rate_cents*
+   *Return: vet_id, first_appt, second_appt, first_starts, second_starts*
 
-## 2 - Guests (3)
+## 2 - Owners and pets (3)
 
-The self-join again with a status for each alias, two tests on one group in a
-single HAVING, and INTERSECT and EXCEPT to compare whole lists.
+NOT EXISTS with a join inside it, tied to the owner and not to one pet; WHERE
+for a fact about a row and HAVING for two facts about a group; and LAG over the
+order things happened in.
 
-4. **Two bookings held, one let go** (Q1390)
+4. **Owners whose animals have never been in** (Q1405)
 
-   Some guests hold two bookings for the same arrival day and let one of them
-   go. Find every pair of bookings by the same guest with the same check_in in
-   which one was cancelled (status 'cancelled') and the other became a stay
-   (status 'stayed'). The self-join once more: bookings under two aliases, and
-   this time it is the status that gives each copy its part, so every pair comes
-   out once. Put the nightly rate of the booking that was dropped beside the
-   rate of the one that was kept.
+   Some owners registered their pets and have never brought one in. List the
+   owners who have at least one pet and for whom NO appointment of any status
+   exists for ANY of their pets, with how many pets each has. An appointment
+   knows its pet and a pet knows its owner, so the question 'does this owner
+   have an appointment?' is asked through pets. NOT EXISTS, with a join inside
+   it, and tied to the owner -- not to one pet. Seventy owners have no pet at
+   all and do not belong in the answer.
 
-   *Return: guest_id, check_in, cancelled_booking, stay_booking, cancelled_rate, stay_rate*
+   *Return: owner_id, name, pets*
 
-5. **Guests who never try anywhere else** (Q1391)
+5. **A house full of different animals** (Q1406)
 
-   Most guests move round the group. Which guests have stayed (status 'stayed')
-   at least three times and always at the SAME hotel? Two tests on one group,
-   both in the same HAVING: one on how many stays the guest has, one on how many
-   DIFFERENT hotels they were at. The group is the guest, not the guest and the
-   hotel. Give the hotel's name as well; in a group with only one hotel in it,
-   MIN or MAX of the name is that hotel.
+   Which owners have three or more LIVING pets (died_on is NULL) of three or
+   more DIFFERENT species? Two tests on one group, both in HAVING: how many
+   pets, and how many different species among them. The group is the owner. A
+   pet that has died is not counted in either.
 
-   *Return: guest_id, name, hotel, stays -- name is the guest's, hotel is the hotel's name*
+   *Return: owner_id, name, pets, species -- two names of columns that are counts*
 
-6. **Both Keswick hotels, never Spa Gardens** (Q1392)
+6. **A puppy on the scales** (Q1407)
 
-   Keswick has two hotels, Lakeside Lodge (hotel 7) and Fellfoot Inn (hotel 8).
-   Which guests have stayed (status 'stayed') at BOTH of them and have never
-   stayed at Spa Gardens (hotel 5)? UNION ALL stacked one list on another; its
-   relatives compare lists. INTERSECT keeps what is in both of two lists, and
-   EXCEPT takes one list away from another. Three lists of guest_ids, one for
-   each hotel, with those two words between them.
+   Charlie (pet_id 288) is a dog born in May 2025. For each attended appointment
+   at which he was weighed (weight_g is not NULL), give the day, the weight, and
+   the gain since the weigh-in before it, which is NULL for the first. A window
+   function that looks back one row does the subtraction's other half. The order
+   that matters is the order of the visits, and appt_id is not that:
+   appointments are numbered as they are BOOKED.
 
-   *Return: guest_id*
+   *Return: day, weight_g, gain -- day is the date part of starts_at*
 
 ## 3 - Money and time (3)
 
-A sum that has to be tested in HAVING because no single row can answer, a window
-frame for a moving average, and a CTE joined to itself to set one year beside
-another.
+A sum of quantity times price at the end of a four-table chain, two sums made
+separately and joined so that neither multiplies the other, and timestamps
+turned into seconds so that they can be subtracted.
 
-7. **Stays where the extras outran the room** (Q1393)
+7. **What each clinic billed in 2026** (Q1408)
 
-   Now and then a guest takes a cheap room and lives well. Find the bookings
-   whose extras -- ALL their charges added together -- come to more than twice
-   the cost of the room, which is nights times rate_cents. Charges exist only on
-   stays, so no status test is needed. The test is on a booking's charges taken
-   together, a whole group of rows, so it cannot be a WHERE on one charge:
-   group, and test the sum in HAVING.
+   A treatment is one line of a bill: qty of something at unit_cents each, so
+   the line costs qty times unit_cents. For appointments that started in 2026,
+   give each clinic's name, the number of different appointments that were
+   billed anything, and the total billed. The clinic is four tables from the
+   money: a treatment knows its appointment, an appointment its vet, a vet their
+   clinic. Treatments exist only on attended appointments, so no status test is
+   needed.
 
-   *Return: booking_id, room_cents, extras_cents*
+   *Return: clinic, visits, billed_cents*
 
-8. **A three-month moving average of room revenue** (Q1394)
+8. **September's bills that are not settled** (Q1409)
 
-   Room revenue is nights times rate_cents, for stays (status 'stayed'). Give it
-   for each month of check_in, written 'YYYY-MM', for all eighteen months of
-   data. Beside it put the average of that month and the two months before it, a
-   three-month moving average, which smooths the seasons out. The first month
-   has nothing before it and averages itself alone; the second averages two. A
-   window frame: after the window's ORDER BY, a ROWS BETWEEN clause says how far
-   back from the current row the window reaches. It is laid over a grouped
-   query, as the running total was. The average is compared to two decimal
-   places.
+   For appointments that started on or after 2026-09-01, find those that were
+   billed something and have not been paid in full: what was billed (the sum of
+   qty times unit_cents), what has been paid (the sum of amount_cents, 0 if
+   there is no payment at all), and the difference. An appointment has many
+   treatments and many payments, so each is added up on its own, grouped by
+   appointment, before the two meet. Many of these bills have had NO payment
+   yet, so the payments side must not be allowed to throw the appointment away.
 
-   *Return: month, room_cents, avg3*
+   *Return: appt_id, billed_cents, paid_cents, owing_cents*
 
-9. **This year against last, month by month** (Q1395)
+9. **How long a visit lasts** (Q1410)
 
-   Is 2026 ahead of 2025? Count the stays (status 'stayed') by the year and the
-   month of check_in, once, in a CTE. Then join that CTE to ITSELF: one alias
-   plays 2025 and the other 2026, matched month to month, for January to June,
-   the six months 2026 has. A named query can be joined to itself exactly as a
-   table can. Give the month as strftime writes it, two characters of text, and
-   the change as 2026 minus 2025.
+   For attended appointments, by reason: how many there were, their average
+   length in minutes and the longest. starts_at and ends_at are text, and one
+   piece of text cannot be taken from another. strftime can turn a timestamp
+   into the number of SECONDS since 1970, a whole number that can be subtracted;
+   sixty of those make a minute. The average is compared to two decimal places.
 
-   *Return: month, stays_2025, stays_2026, change*
+   *Return: reason, visits, avg_minutes, longest*
 
 ## 4 - Changing rows (3)
 
 Writable, one statement each: a DELETE from a child table chosen by facts three
-tables away, an UPDATE fed by GROUP BY and HAVING that must leave some rows
-alone, and an UPDATE of two columns with four conditions to carry.
+tables away, an UPDATE of two columns that must leave history alone, and an
+INSERT ... SELECT with a CASE over one month of timestamps.
 
-10. **Gold members park free at Spa Gardens** (Q1396)
+10. **Microchips are free on the plus plan** (Q1411)
 
-    Spa Gardens (hotel 5) has decided that gold members park free, back-dated to
-    the start of 2026. Delete every charge of kind 'parking' with a charged_on
-    of 2026-01-01 or later that sits on a booking at Spa Gardens made by a guest
-    whose tier is 'gold'. The rows to go are charges and nothing else: the
-    bookings, the guests and all their other charges stay. But the facts that
-    pick them out are three tables away -- the tier is on the guest and the
-    hotel is on the room -- so they are reached through a subquery on
-    booking_id. One statement.
+    Owners on the 'plus' care plan should not have been charged for microchips
+    this year. Delete every treatment of kind 'microchip' that is on an
+    appointment starting 2026-01-01 or later, for a pet whose owner's plan is
+    'plus'. The rows to go are treatments and nothing else: the appointments,
+    the pets, the owners and every other line of those bills stay. The facts
+    that pick them out are up to three tables away -- the date is on the
+    appointment and the plan is on the owner -- so they are reached through a
+    subquery on appt_id. One statement. Count the conditions.
 
-    *Checked: charges, split by Spa Gardens or not, gold or not, and kind: how many, their total, and how many are dated 2026*
+    *Checked: treatments by kind, by whether the owner is on the plus plan, and by whether the appointment is in 2026: how many and their total*
 
-11. **Seven hotels makes you silver** (Q1397)
+11. **Appointments for animals that have died** (Q1412)
 
-    The loyalty scheme gets a new way in: a guest who has stayed (status
-    'stayed') at seven or more DIFFERENT hotels becomes 'silver'. It applies
-    only to guests who are in no tier yet (tier is NULL). Nobody who is already
-    silver or gold is touched, least of all moved down. Find the guests with
-    GROUP BY and HAVING, as a list of guest_ids, and let one UPDATE of the
-    guests table use the list.
+    A few pets have died with an appointment still in the diary. Cancel every
+    appointment that has status 'booked' and belongs to a pet whose died_on is
+    not NULL: set its status to 'cancelled' and its cancelled_at to exactly
+    '2026-09-30 18:00'. Those pets' earlier appointments -- attended, missed or
+    already cancelled -- are history and must not change. A CHECK ties the two
+    columns together, so both are set in the one UPDATE.
 
-    *Checked: for each tier, the number of guests and the sum of their guest_ids*
+    *Checked: appointments by status, for pets that have died and for the rest: how many, how many have a cancelled_at, and how many were cancelled at '2026-09-30 18:00'*
 
-12. **Lakeside Lodge shuts for a fortnight** (Q1398)
+12. **A fee for not turning up** (Q1413)
 
-    Lakeside Lodge (hotel 7) closes for repairs. Nobody can sleep there on the
-    nights of 2026-08-03 to 2026-08-16, and it reopens on the 17th. Cancel every
-    booking not yet arrived (status 'booked') at that hotel that includes any of
-    those nights: set its status to 'cancelled' and its cancelled_at to exactly
-    '2026-06-30 12:00'. A stay is a half-open range, so a guest who checks OUT
-    on 3 August, or checks IN on 17 August, is not affected -- and one who
-    arrives on 1 August and leaves on the 5th is. The table has a CHECK that a
-    booking is cancelled exactly when cancelled_at is filled in, so both columns
-    change in the one UPDATE. Count the conditions in this paragraph before you
-    run it.
+    From September 2026 a missed appointment is charged for. For every
+    appointment with status 'no_show' that started in September 2026, insert one
+    treatment: kind 'consultation', qty 1, and a unit_cents of 1500 if the
+    reason was 'checkup' or 'vaccination' and 3000 for any other reason. INSERT
+    ... SELECT makes one new row for each row a query returns, and a CASE
+    chooses the price. starts_at is a timestamp, not a date: '2026-09-30 10:15'
+    sorts AFTER '2026-09-30', so think about how to say 'in September' so that
+    the last day is in it.
 
-    *Checked: for Lakeside Lodge and for the other hotels together, by status: bookings, how many have a cancelled_at, and how many were cancelled at '2026-06-30 12:00'*
+    *Checked: treatments by the status of their appointment and kind: how many and their total; and no_show appointments with a treatment, by day, for the last three days of the month*
 
 ## 5 - Procedures (3)
 
-Writable questions of several steps, each step needing the one before. SQLite
-has no CREATE PROCEDURE: a column is added and then filled, a view stores a
-query for later statements to read, and a unique index is a rule the database
-enforces by itself.
+Writable questions of several steps. SQLite has no CREATE PROCEDURE: a view
+stores a query for later statements to read, a trigger body is a rule the
+database runs for you, and a transaction makes five deletes stand or fall
+together.
 
-13. **A column for the last stay, and a shorter mailing list** (Q1399)
+13. **A view of every bill, and Petsure settles up** (Q1414)
 
-    Three steps, each needing the one before. The guests table is to remember
-    when each guest last stayed. Add a column called last_stay to guests with
-    ALTER TABLE ... ADD COLUMN; it will hold a date as text, and it starts out
-    NULL in every row. Fill it: for each guest, the latest check_out among their
-    stays (status 'stayed'), left NULL for a guest who has never stayed. Then
-    use it. The mailing list is to drop everyone who has not stayed since the
-    start of 2026: set email to NULL for every guest whose last_stay is before
-    '2026-01-01', AND for every guest who has never stayed at all. Remember what
-    a comparison with NULL gives.
+    Two steps. First create a VIEW called bills, with one row for each ATTENDED
+    appointment and exactly these columns: appt_id, pet_id, starts_at,
+    billed_cents (the sum of qty times unit_cents over its treatments, 0 if it
+    has none) and paid_cents (the sum of its payments, 0 if none). Many
+    treatments and many payments hang off one appointment: work each sum out on
+    its own. Then use the view. The insurer Petsure has agreed to clear whatever
+    is still owing on its animals' older bills: for every bill where the pet's
+    insurer is 'Petsure', the appointment started BEFORE 2026-09-01, and
+    billed_cents is more than paid_cents, INSERT one payment of exactly the
+    difference, method 'insurance', paid_at '2026-09-30 16:00'.
 
-    *Checked: guests; how many have a last_stay, the earliest and the latest; how many still have an email; and how many of those have no stay in 2026*
+    *Checked: the view's rows and two totals; payments made at 16:00 and their total; Petsure bills from before September still owing; bills owing anywhere*
 
-14. **Stars that follow the reviews** (Q1400)
+14. **No vet in two places at once** (Q1415)
 
-    The group will let its guests decide the stars. First create a VIEW called
-    hotel_scores with one row for each hotel and exactly these columns:
-    hotel_id, reviews (how many reviews its stays have had) and avg_score (their
-    average score). A review knows its booking, a booking its room, and a room
-    its hotel. Then two UPDATEs of the hotels table, each reading the view. A
-    hotel GAINS a star if its avg_score is 4.1 or more, AND it has at least 600
-    reviews, AND it has fewer than 5 stars. A hotel LOSES a star if its
-    avg_score is below 3.78 AND it has more than 2 stars. A CHECK keeps stars
-    between 2 and 5, and one row that breaks it stops the whole statement. Five
-    conditions; each is in the statement or it is not.
+    Stop new double bookings at the door. Create a trigger that fires BEFORE
+    INSERT ON appointments and refuses the new row -- RAISE(ABORT, ...) with a
+    message of your choice -- when the new appointment is live and the same vet
+    already has a live appointment that overlaps it in time. Live means status
+    'booked' or 'attended', for the new row and for the one it collides with.
+    Inside the trigger NEW is the row about to go in. The overlap test is the
+    one from the reading question: half-open, so an appointment starting the
+    minute another ends is fine. The question then tries six appointments.
+    Daniel Hartley (vet 8) has a live one on 2026-10-05 from 14:00 to 16:00 and
+    a CANCELLED one on 2026-10-06 from 16:05 to 16:50.
 
-    *Checked: each hotel's stars, with its reviews and avg_score (to three decimal places) from the view*
+    *Checked: which of the six test appointments got in*
 
-15. **Two rules the database keeps by itself** (Q1401)
+15. **An owner asks to be forgotten** (Q1416)
 
-    Three steps. Rule one: no two guests share an email. One address is on two
-    guests today, so first set email to NULL on every guest for whom ANOTHER
-    guest exists with the same email and a lower guest_id -- a row compared with
-    the rest of its own table, the self-join's idea inside an UPDATE. Then
-    CREATE UNIQUE INDEX on the email column of guests; NULLs never count as
-    equal, so guests with no email do not collide. Rule two: a room cannot have
-    two LIVE bookings (status 'booked' or 'stayed') arriving on the same day.
-    Cancelled bookings and no-shows often share a room and a day with a live
-    one, so this unique index, on room_id and check_in together, needs a WHERE
-    of its own: a partial index. The question then runs six statements, three of
-    which the rules must refuse.
+    Joanna Zielinski (owner_id 112) has moved away and asked for everything the
+    group holds about her and her animals to be removed. In ONE transaction,
+    delete her pets' payments, her pets' treatments, her pets' appointments, her
+    pets, and her own row in owners. Foreign keys are enforced, so a row cannot
+    be deleted while another row still points at it: the order runs from the
+    bottom of the chain to the top. Each DELETE names one table, and reaches its
+    rows through the tables above it with IN and a subquery -- a payment knows
+    only its appointment, the appointment its pet, the pet its owner. The
+    question then issues a ROLLBACK: committed work survives it.
 
-    *Checked: guests, emails and different emails; the test guests who got in; room 170's bookings for 2026-07-19 by status*
+    *Checked: rows left in each of the five tables, what is left of the treatments and payments totals, and whether owner 112 is still there*
 
 # Python
 
-## 1 - Times and numbers (5)
+## 1 - Numbers at the surgery (5)
 
-split and int on a clock time, a percentage kept in whole numbers, range
-counting down, a loop that returns at the first hit, and a loop over positions
-that must start at 1.
+A format spec for decimal places, a clock time taken apart and put back, a loop
+that keeps the last real value, a sum of products, and a division with its
+guard.
 
-1. **Half past two, in minutes** (P656)
+1. **Grams on the scales, kilos on the card** (P671)
 
-   Times are easier to compare as one number. Write a function
-   `to_minutes(clock)` that takes a time written as hours, a colon and minutes,
-   and returns the number of minutes since midnight. split cuts the text at the
-   colon; the two pieces are still text, and int turns each into a number,
-   leading zero or not.
-
-   ```
-   to_minutes('14:30') -> 870
-   to_minutes('00:05') -> 5
-   ```
-
-   *Return: an int.*
-
-2. **Fifteen per cent off** (P657)
-
-   A rate in cents is reduced by a whole-number percentage. Write a function
-   `discounted(cents, percent)` that returns the reduced price in whole cents,
-   any fraction of a cent dropped. percent runs from 0 to 100. What is left
-   after 15 per cent off is 85 per cent: multiply by that first, then divide by
-   100 with the operator that keeps the answer a whole number.
+   The scales give grams and the record card wants kilos. Write a function
+   `kilos(grams)` that returns the weight in kilograms as text, ALWAYS with two
+   digits after the point, followed by a space and 'kg'. Dividing by 1000 gives
+   the number; inside an f-string's braces a format spec after a colon fixes how
+   many decimal places are shown.
 
    ```
-   discounted(10000, 15) -> 8500
-   discounted(333, 50) -> 166
+   kilos(4250) -> '4.25 kg'
+   kilos(4500) -> '4.50 kg'
    ```
 
-   *Return: an int.*
+   *Return: a string.*
 
-3. **Three nights left, two, one** (P658)
+2. **When does the appointment end?** (P672)
 
-   The lobby screen counts a guest's stay down. Write a function
-   `nights_left(n)` that returns a list of the whole numbers from n down to 1.
-   With n of 0 the list is empty. range can count backwards if its third
-   argument is negative; it still stops BEFORE its second argument, so think
-   about what that has to be.
-
-   ```
-   nights_left(3) -> [3, 2, 1]
-   nights_left(0) -> []
-   ```
-
-   *Return: a list of ints.*
-
-4. **The first charge over the limit** (P659)
-
-   The night auditor reads down a bill looking for the first charge that needs a
-   manager's signature. Write a function `first_over(amounts, limit)` that
-   returns the FIRST amount in the list that is greater than limit, or None if
-   no amount is. An amount equal to the limit is not over it. A return inside a
-   loop ends the function there and then.
+   An appointment starts at a time written 'HH:MM' and lasts a number of
+   minutes. Write a function `add_minutes(clock, minutes)` that returns the time
+   it ends, written the same way, two digits each side of the colon. It never
+   runs past midnight. Turn the start into minutes since midnight, add, and turn
+   the total back: // 60 gives the hours and % 60 the minutes left over.
 
    ```
-   first_over([1200, 4500, 800, 9000], 4000) -> 4500
-   first_over([1200, 800], 4000) -> None
+   add_minutes('09:50', 25) -> '10:15'
+   add_minutes('14:00', 120) -> '16:00'
+   ```
+
+   *Return: a string.*
+
+3. **The last weight on record** (P673)
+
+   A pet's visits are listed in order with the weight recorded at each, or None
+   if it was not weighed. Write a function `last_weight(weights)` that returns
+   the most recent weight that was actually recorded, or None if there is none.
+   The answer is the last item that is not None, which is not always the last
+   item. Compare with None using `is not`.
+
+   ```
+   last_weight([4200, None, 4350, None]) -> 4350
+   last_weight([None, None]) -> None
    ```
 
    *Return: an int, or None.*
 
-5. **What the meter says each morning** (P660)
+4. **Adding up the bill** (P674)
 
-   The laundry's water meter is read every morning and only ever goes up. Write
-   a function `daily_use(readings)` that returns a list of how much was used
-   between each reading and the next: each reading less the one before it. Four
-   readings give three differences; one reading, or none, gives an empty list.
-   Walk the positions with range -- and choose where to start.
-
-   ```
-   daily_use([100, 130, 135, 180]) -> [30, 5, 45]
-   daily_use([50]) -> []
-   ```
-
-   *Return: a list of ints.*
-
-## 2 - Text as it is typed (5)
-
-split and join as a pair, a slice that leaves room for its dots, any against
-all, range's missing far end, and a rule about the last two that needs its small
-cases.
-
-6. **One space between words, none at the ends** (P661)
-
-   Notes typed in a hurry have spaces everywhere. Write a function
-   `tidy_spaces(text)` that returns the text with exactly one space between
-   words and none at either end. A text of nothing but spaces becomes ''. split
-   with no argument cuts at any run of spaces, however long, and join puts the
-   pieces back with whatever you choose between them.
+   A bill is a list of lines, and each line is a small list of two numbers: a
+   quantity and the price of one, in cents. Write a function `bill_total(lines)`
+   that returns what the whole bill comes to. A line costs its quantity TIMES
+   its price. An empty bill comes to 0. A for loop can unpack each line into two
+   names as it goes.
 
    ```
-   tidy_spaces('  late   check-out  please ') -> 'late check-out please'
-   tidy_spaces('   ') -> ''
+   bill_total([[1, 4800], [3, 1200], [1, 6500]]) -> 14900
+   bill_total([]) -> 0
    ```
 
-   *Return: a string.*
+   *Return: an int.*
 
-7. **A name that fits on the label** (P662)
+5. **What share turned up?** (P675)
 
-   A label printer has room for `width` characters. Write a function
-   `fit_label(text, width)`: a text that fits is returned as it is; a longer one
-   is cut short and ends in three full stops, and the result -- dots included --
-   is exactly width characters long. width is never less than 3. len measures a
-   string and a slice takes the front of it.
-
-   ```
-   fit_label('Lakeside Lodge', 10) -> 'Lakesid...'
-   fit_label('Spa', 10) -> 'Spa'
-   ```
-
-   *Return: a string.*
-
-8. **Is there a number in it?** (P663)
-
-   A form rejects an address line with no number anywhere in it. Write a
-   function `has_digit(text)` that returns True if at least one character of the
-   text is a digit, and False otherwise, the empty text included. A for loop
-   over a string hands over one character at a time, and a string has a method
-   that says whether it is made of digits.
+   Of the appointments booked on a day, some were attended. Write a function
+   `percent_seen(attended, booked)` that returns the share attended as a
+   whole-number percentage, any fraction dropped. On a day with no appointments
+   at all, booked is 0 and the answer is 0 -- dividing by zero is an error, so
+   that case is dealt with first. Multiply before you divide, and divide with
+   the operator that keeps whole numbers.
 
    ```
-   has_digit('Room 12 please') -> True
-   has_digit('no number here') -> False
+   percent_seen(45, 50) -> 90
+   percent_seen(1, 3) -> 33
+   percent_seen(0, 0) -> 0
+   ```
+
+   *Return: an int.*
+
+## 2 - Words on the record (5)
+
+len with isdigit, the last word by a negative index, a capital letter without
+capitalize, in to test a letter against several, and find with a slice.
+
+6. **Is that a microchip number?** (P676)
+
+   A microchip number is exactly fifteen digits and nothing else. Write a
+   function `chip_ok(code)` that returns True when the text is one, and False
+   when it is too short, too long, or has anything in it that is not a digit --
+   a letter, a space. len measures a string, a string method says whether it is
+   all digits, and `and` joins two tests.
+
+   ```
+   chip_ok('982000123456789') -> True
+   chip_ok('98200012345678') -> False
    ```
 
    *Return: a bool.*
 
-9. **Rooms 101 to 105** (P664)
+7. **Filed under the surname** (P677)
 
-   Housekeeping's job sheet says '101-105', meaning every room from 101 to 105,
-   BOTH ends included. Write a function `room_range(text)` that returns those
-   room numbers as a list of ints. The first number is never larger than the
-   second; there may be spaces round the hyphen, which int ignores. split, int,
-   and range -- remembering where range stops.
+   Record cards are filed by surname, which for this purpose is simply the LAST
+   word of the name. Write a function `surname(name)` that returns it. A name
+   has at least one word and may have middle names and stray spaces. split with
+   no argument cuts at any run of spaces, and a negative index counts from the
+   end.
 
    ```
-   room_range('101-105') -> [101, 102, 103, 104, 105]
-   room_range('204-204') -> [204]
+   surname('Joanna Zielinski') -> 'Zielinski'
+   surname('Ruth Mary Jessop') -> 'Jessop'
    ```
 
-   *Return: a list of ints.*
+   *Return: a string.*
 
-10. **Ada, Hugo and Mei** (P665)
+8. **A note that starts with a capital** (P678)
 
-    A welcome card lists the party the way a person would write it. Write a
-    function `name_list(names)` that joins the names with a comma and a space,
-    except that the last two are joined by the word 'and' with a space each
-    side. One name is returned by itself, and an empty list gives ''. names[:-1]
-    is every name but the last and names[-1] is the last.
+   Clinical notes should start with a capital letter. Write a function
+   `sentence_case(note)` that returns the note with its first character made a
+   capital and every other character left EXACTLY as it was -- names and
+   abbreviations inside the note keep their own capitals. An empty note is
+   returned empty. note[0] is the first character and note[1:] is the rest.
+
+   ```
+   sentence_case('given by Dr Evans') -> 'Given by Dr Evans'
+   sentence_case('') -> ''
+   ```
+
+   *Return: a string.*
+
+9. **A dog, an iguana** (P679)
+
+   A letter reads 'we saw your dog today' or 'we saw your iguana'; a reminder
+   says 'a dog' or 'an iguana'. Write a function `with_article(animal)` that
+   returns the animal's name with 'an' in front if it begins with a vowel -- a,
+   e, i, o or u, capital or small -- and 'a' otherwise, a space between. The
+   name itself is returned as it was given. `in` tests whether a character is
+   one of the characters in a string.
+
+   ```
+   with_article('dog') -> 'a dog'
+   with_article('iguana') -> 'an iguana'
+   with_article('Owl') -> 'an Owl'
+   ```
+
+   *Return: a string.*
+
+10. **The warning in square brackets** (P680)
+
+    Reception puts a warning in square brackets somewhere in a pet's note. Write
+    a function `in_brackets(note)` that returns the text between the first '['
+    and the ']' after it, without the brackets themselves, or '' if the note has
+    no '['. A note never has one bracket without the other. find gives the
+    position of a character, or -1 if it is not there, and a slice takes what
+    lies between two positions.
 
     ```
-    name_list(['Ada', 'Hugo', 'Mei']) -> 'Ada, Hugo and Mei'
-    name_list(['Ada', 'Hugo']) -> 'Ada and Hugo'
-    name_list(['Ada']) -> 'Ada'
+    in_brackets('Bella [nervous] bites when cornered') -> 'nervous'
+    in_brackets('no warnings') -> ''
     ```
 
     *Return: a string.*
 
-## 3 - Lists and registers (5)
+## 3 - Lists in the diary (5)
 
-index with a guard, sorted with a direction, neighbours compared, one column
-taken from a list of rows, and a loop that carries two counts.
+max with a key, pairs unpacked in the for, enumerate from one, % to go round a
+list, and the latest match in a list of rows.
 
-11. **Where am I in the queue?** (P666)
+11. **The longest name on the list** (P681)
 
-    Guests wait for a taxi in the order of a list. Write a function
-    `queue_place(queue, name)` that returns the guest's place counted the way
-    people count -- 1 for the front -- and 0 if the name is not in the queue. If
-    the name is there twice, the first one counts. A list's index method finds a
-    value's position, counted from 0, and raises an error when the value is
-    missing, so ask with `in` first.
+    The label printer needs to know the longest name it will meet. Write a
+    function `longest_name(names)` that returns the name with the most
+    characters; the first of them if several are equally long; and '' for an
+    empty list. max finds the largest item, and it can be told what 'largest'
+    means by handing it a function as key.
 
     ```
-    queue_place(['Ada', 'Hugo', 'Mei'], 'Hugo') -> 2
-    queue_place(['Ada', 'Hugo', 'Mei'], 'Zeno') -> 0
+    longest_name(['Pip', 'Bramble', 'Rex']) -> 'Bramble'
+    longest_name(['Milo', 'Luna', 'Coco']) -> 'Milo'
+    ```
+
+    *Return: a string.*
+
+12. **Minutes booked in a morning** (P682)
+
+    A vet's appointments are a list of pairs, each the start and the end of one
+    appointment in minutes since midnight. Write a function
+    `minutes_booked(appts)` that returns the total number of minutes booked: for
+    each appointment its end less its start, all added together. No
+    appointments, no minutes. Unpack each pair into two names in the for.
+
+    ```
+    minutes_booked([[540, 560], [570, 600], [600, 645]]) -> 95
+    minutes_booked([]) -> 0
     ```
 
     *Return: an int.*
 
-12. **The three best scores** (P667)
+13. **The waiting list, numbered** (P683)
 
-    A hotel wants its three best review scores for the poster. Write a function
-    `top_three(scores)` that returns a NEW list of the three highest scores, the
-    highest first. With fewer than three scores it returns them all, still
-    highest first. Equal scores each count. sorted returns a new sorted list and
-    can be told to sort downwards; a slice takes the front.
-
-    ```
-    top_three([3, 5, 1, 4, 2]) -> [5, 4, 3]
-    top_three([2]) -> [2]
-    ```
-
-    *Return: a list of ints.*
-
-13. **Is the list in order?** (P668)
-
-    The cleaning round should run through the rooms in rising order. Write a
-    function `in_order(rooms)` that returns True when no room number is lower
-    than the one before it, and False as soon as one is. Two equal numbers in a
-    row are in order. An empty list and a list of one are in order too. Compare
-    each item with its neighbour.
+    The waiting-room screen shows the queue with a number in front of each name.
+    Write a function `numbered(names)` that returns a list of lines: the
+    position counted from 1, a full stop, a space, and the name. enumerate hands
+    over a counter with each item, and can be told where to start counting.
 
     ```
-    in_order([101, 102, 205]) -> True
-    in_order([101, 205, 102]) -> False
-    ```
-
-    *Return: a bool.*
-
-14. **Just the names from the register** (P669)
-
-    The register is a list of rows, and each row is a small list: a name, a room
-    and a number of nights. Write a function `names_only(register)` that returns
-    a list of just the names, one for each row, in order, repeats and all. The
-    loop hands over one ROW at a time; the name is the first thing in it.
-
-    ```
-    names_only([['Ada', 101, 2], ['Hugo', 204, 1]]) -> ['Ada', 'Hugo']
-    names_only([]) -> []
+    numbered(['Bella', 'Milo']) -> ['1. Bella', '2. Milo']
+    numbered([]) -> []
     ```
 
     *Return: a list of strings.*
 
-15. **The longest run of nights let** (P670)
+14. **The vets take turns** (P684)
 
-    A room's month is a list with a 1 for each night it was let and a 0 for each
-    night it stood empty. Write a function `longest_run(nights)` that returns
-    the length of the longest unbroken run of 1s, and 0 if there is none. Carry
-    two numbers through the loop: the length of the run you are in, and the best
-    seen so far. A 0 ends a run -- and so does the end of the list.
+    Walk-in patients are shared out in turn: the first to the first vet, the
+    second to the second, and after the last vet it goes back to the first.
+    Write a function `take_turns(vets, n)` that returns a list of n names: which
+    vet takes each of n patients. There is always at least one vet. The
+    remainder operator % brings a counter back to 0 when it reaches the length
+    of the list.
 
     ```
-    longest_run([1, 1, 0, 1, 1, 1, 0]) -> 3
-    longest_run([0, 1, 1]) -> 2
+    take_turns(['Priya', 'Owen', 'Lucy'], 5) -> ['Priya', 'Owen', 'Lucy', 'Priya', 'Owen']
+    take_turns(['Ruth'], 3) -> ['Ruth', 'Ruth', 'Ruth']
     ```
 
-    *Return: an int.*
+    *Return: a list of strings.*
+
+15. **When was that pet last in?** (P685)
+
+    The visit log is a list of rows in date order, each a pet's name and a date
+    as text. Write a function `last_visit(log, pet)` that returns the date of
+    that pet's most recent visit, or None if the pet is not in the log. The log
+    is in order, so the most recent visit is the LAST row with that name. Unpack
+    each row into a name and a date.
+
+    ```
+    last_visit([['Bella', '2026-03-02'], ['Milo', '2026-03-09'], ['Bella', '2026-06-15']], 'Bella') -> '2026-06-15'
+    last_visit([['Bella', '2026-03-02']], 'Rex') -> None
+    ```
+
+    *Return: a string, or None.*
 
 ## The one concept with no question here
 
@@ -677,7 +684,7 @@ for portability, and reach for a CTE when you want a real column to filter on.
 ---
 
 Every question is recorded in [QUESTIONS.md](QUESTIONS.md), along with the
-2,041 retired ones.
+2,071 retired ones.
 
 Stuck? Ask and I'll walk through the approach rather than hand over the
 answer -- unless you want the answer, in which case say so.
