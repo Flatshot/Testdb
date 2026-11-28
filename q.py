@@ -1,6 +1,6 @@
 """Run ad-hoc SQL against testdb and print the result as a table.
 
-    python q.py "SELECT name, town, stars FROM hotels LIMIT 5"
+    python q.py "SELECT name, town, opened_on FROM clinics LIMIT 5"
     python q.py -f myquery.sql
     python q.py            # interactive; blank line runs, \\q quits
 

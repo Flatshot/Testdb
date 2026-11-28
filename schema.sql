@@ -1,134 +1,147 @@
--- Schema for testdb: a small group of hotels.
+-- Schema for testdb: a small group of veterinary clinics.
 -- Applied by db.init_db(); every statement is safe to re-run.
 --
--- The eighth schema in this repo, after a college, a field-service workshop,
--- a railway, a district hospital, a public library, a city bike-hire scheme
--- and a parcel courier. A hotel keeps the shapes the courier taught -- MONEY
--- in cents, a parent with a trail of child rows, a NULL that is a category,
--- one site that closes part-way through -- and adds the DATE RANGE that must
--- not overlap: a room is sold by the night, and two bookings for one room
--- collide when their ranges do.
+-- The ninth schema in this repo, after a college, a field-service workshop,
+-- a railway, a district hospital, a public library, a city bike-hire scheme,
+-- a parcel courier and a group of hotels. A vet's diary keeps the shapes the
+-- hotels taught -- MONEY in cents, a parent with a trail of child rows, a
+-- NULL that is a category, one site that closes part-way through, ranges
+-- that must not overlap -- and changes three things. The ranges are now
+-- TIMES OF DAY, not dates. The parent has a parent: a payment belongs to an
+-- appointment, which belongs to a pet, which belongs to an owner. And one
+-- table points at ITSELF: every vet but a partner reports to another vet.
 --
---   bookings              check_in .. check_out, both dates. check_out is the
---                         morning the guest leaves, so the range is half-open:
---                         nights = check_out - check_in, and a guest is in the
---                         house on night d when check_in <= d < check_out.
---                         status says what became of it: 'booked' (not yet
---                         arrived when the data ends), 'stayed' (arrived,
---                         including guests still in the house), 'cancelled'
---                         or 'no_show'
---   rooms                 belong to a hotel; rack_cents is the LIST price per
---                         night, bookings.rate_cents the price actually agreed
---   charges               extras put on the room during a stay: breakfast, the
---                         bar, the restaurant, the spa, parking, laundry
---   payments              money against a booking: a deposit when it was made,
---                         the balance at check-out, and a NEGATIVE amount for
---                         a refund
---   reviews               at most one per booking, a score from 1 to 5 and
---                         perhaps a headline
---   guests                a person; tier is NULL for the many who are not in
---                         the loyalty scheme, and email NULL for those who
---                         never gave one
+--   appointments          one visit: a pet, a vet, starts_at .. ends_at, both
+--                         timestamps on the same day. The range is half-open:
+--                         a vet is busy at time t when starts_at <= t < ends_at,
+--                         and one appointment may begin the minute another
+--                         ends. status says what became of it: 'booked' (not
+--                         yet due when the data ends), 'attended', 'cancelled'
+--                         or 'no_show'. weight_g is the pet's weight if it was
+--                         put on the scales, NULL if not
+--   treatments            the lines of the bill for an attended appointment:
+--                         a kind, a quantity and a price each. A line costs
+--                         qty * unit_cents
+--   payments              money against an appointment: a deposit when a
+--                         surgery is booked, the owner's payment on the day,
+--                         an insurer's payment some weeks later, and a
+--                         NEGATIVE amount for a refund
+--   pets                  an animal, owned by one owner; insurer is NULL for
+--                         the many that are not insured, died_on NULL for the
+--                         living, microchip NULL for those without one
+--   owners                a person; plan is NULL for the many who are not on
+--                         a care plan, email NULL for those who gave none
+--   vets                  work at one clinic; reports_to is another vet's
+--                         vet_id, NULL for the partner at the top of a clinic
+--   clinics               the sites
 --
 -- Carried over on purpose, so familiar questions have a home:
 --
---   hotels.closed_on      NULL while trading; one hotel closes during the data
+--   clinics.closed_on     NULL while open; one clinic closes during the data
 --                         and another opens during it
---   guests.tier           the NULL that is a category, not a gap
---   bookings.cancelled_at NULL unless the booking was cancelled, tied to
+--   vets.left_on          NULL while employed
+--   owners.plan           the NULL that is a category, not a gap
+--   appointments.cancelled_at
+--                         NULL unless the appointment was cancelled, tied to
 --                         status by a CHECK
---   kind, channel, status categories with a fixed list of values
+--   species, reason, status, grade, kind, method
+--                         categories with a fixed list of values
 --
 -- Dates are TEXT 'YYYY-MM-DD' and timestamps TEXT 'YYYY-MM-DD HH:MM'. Both
--- compare correctly as text. The data ends at 2026-06-30 23:59.
+-- compare correctly as text. The data ends at 2026-09-30 23:59.
 
-CREATE TABLE IF NOT EXISTS hotels (
-    hotel_id   INTEGER PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS clinics (
+    clinic_id  INTEGER PRIMARY KEY,
     name       TEXT    NOT NULL UNIQUE,
     town       TEXT    NOT NULL,
-    stars      INTEGER NOT NULL CHECK (stars BETWEEN 2 AND 5),
     opened_on  TEXT    NOT NULL,
-    -- NULL while the hotel is trading
+    -- NULL while the clinic is open
     closed_on  TEXT
 );
 
-CREATE TABLE IF NOT EXISTS rooms (
-    room_id    INTEGER PRIMARY KEY,
-    hotel_id   INTEGER NOT NULL REFERENCES hotels(hotel_id),
-    -- as written on the door: '204' is floor 2, room 4
-    room_no    TEXT    NOT NULL,
-    floor      INTEGER NOT NULL CHECK (floor >= 1),
-    kind       TEXT    NOT NULL CHECK (kind IN ('single', 'twin', 'double', 'family', 'suite')),
-    sleeps     INTEGER NOT NULL CHECK (sleeps BETWEEN 1 AND 6),
-    -- the list price for one night, in whole cents
-    rack_cents INTEGER NOT NULL CHECK (rack_cents > 0),
-    UNIQUE (hotel_id, room_no)
-);
-
-CREATE TABLE IF NOT EXISTS guests (
-    guest_id   INTEGER PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS vets (
+    vet_id     INTEGER PRIMARY KEY,
+    clinic_id  INTEGER NOT NULL REFERENCES clinics(clinic_id),
     name       TEXT    NOT NULL,
-    -- two-letter country code
-    country    TEXT    NOT NULL,
-    -- NULL for a guest who never gave one
-    email      TEXT,
-    -- NULL for a guest who is not in the loyalty scheme
-    tier       TEXT    CHECK (tier IN ('silver', 'gold')),
-    -- the day the group first had this person on its books
-    joined_on  TEXT    NOT NULL
+    grade      TEXT    NOT NULL CHECK (grade IN ('partner', 'senior', 'vet', 'graduate')),
+    -- the vet this one answers to; NULL for a partner
+    reports_to INTEGER REFERENCES vets(vet_id),
+    hired_on   TEXT    NOT NULL,
+    -- NULL while employed
+    left_on    TEXT
 );
 
-CREATE TABLE IF NOT EXISTS bookings (
-    booking_id   INTEGER PRIMARY KEY,
-    guest_id     INTEGER NOT NULL REFERENCES guests(guest_id),
-    room_id      INTEGER NOT NULL REFERENCES rooms(room_id),
+CREATE TABLE IF NOT EXISTS owners (
+    owner_id      INTEGER PRIMARY KEY,
+    name          TEXT    NOT NULL,
+    town          TEXT    NOT NULL,
+    -- NULL for an owner who never gave one
+    email         TEXT,
+    -- NULL for an owner who is not on a care plan
+    plan          TEXT    CHECK (plan IN ('basic', 'plus')),
+    -- the day the group first had this person on its books
+    registered_on TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pets (
+    pet_id     INTEGER PRIMARY KEY,
+    owner_id   INTEGER NOT NULL REFERENCES owners(owner_id),
+    name       TEXT    NOT NULL,
+    species    TEXT    NOT NULL CHECK (species IN ('dog', 'cat', 'rabbit', 'bird', 'reptile')),
+    sex        TEXT    NOT NULL CHECK (sex IN ('F', 'M')),
+    born_on    TEXT    NOT NULL,
+    -- NULL while the animal is alive
+    died_on    TEXT,
+    -- fifteen digits; NULL for an animal with no chip
+    microchip  TEXT    UNIQUE,
+    -- NULL for an animal that is not insured
+    insurer    TEXT    CHECK (insurer IN ('Petsure', 'Tailwind', 'Fourpaws')),
+    CHECK (died_on IS NULL OR died_on >= born_on)
+);
+
+CREATE TABLE IF NOT EXISTS appointments (
+    appt_id      INTEGER PRIMARY KEY,
+    pet_id       INTEGER NOT NULL REFERENCES pets(pet_id),
+    vet_id       INTEGER NOT NULL REFERENCES vets(vet_id),
     booked_at    TEXT    NOT NULL,
-    -- the first night
-    check_in     TEXT    NOT NULL,
-    -- the morning of departure: nights = check_out - check_in
-    check_out    TEXT    NOT NULL,
-    adults       INTEGER NOT NULL CHECK (adults >= 1),
-    children     INTEGER NOT NULL DEFAULT 0 CHECK (children >= 0),
-    channel      TEXT    NOT NULL CHECK (channel IN ('web', 'phone', 'agent', 'walk_in')),
-    -- the price agreed for one night, in whole cents
-    rate_cents   INTEGER NOT NULL CHECK (rate_cents > 0),
-    status       TEXT    NOT NULL CHECK (status IN ('booked', 'stayed', 'cancelled', 'no_show')),
-    -- NULL unless the booking was cancelled
+    starts_at    TEXT    NOT NULL,
+    -- the minute the vet is free again: minutes = ends_at - starts_at
+    ends_at      TEXT    NOT NULL,
+    reason       TEXT    NOT NULL CHECK (reason IN ('checkup', 'vaccination', 'illness', 'injury',
+                                                    'dental', 'surgery', 'emergency')),
+    status       TEXT    NOT NULL CHECK (status IN ('booked', 'attended', 'cancelled', 'no_show')),
+    -- NULL unless the appointment was cancelled
     cancelled_at TEXT,
-    CHECK (check_out > check_in),
+    -- grams on the scales that day; NULL if the pet was not weighed
+    weight_g     INTEGER CHECK (weight_g > 0),
+    CHECK (ends_at > starts_at),
     CHECK ((status = 'cancelled') = (cancelled_at IS NOT NULL))
 );
 
-CREATE TABLE IF NOT EXISTS charges (
-    charge_id    INTEGER PRIMARY KEY,
-    booking_id   INTEGER NOT NULL REFERENCES bookings(booking_id),
-    kind         TEXT    NOT NULL CHECK (kind IN ('breakfast', 'bar', 'restaurant', 'spa', 'parking', 'laundry')),
-    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
-    charged_on   TEXT    NOT NULL
+CREATE TABLE IF NOT EXISTS treatments (
+    treatment_id INTEGER PRIMARY KEY,
+    appt_id      INTEGER NOT NULL REFERENCES appointments(appt_id),
+    kind         TEXT    NOT NULL CHECK (kind IN ('consultation', 'vaccine', 'medication', 'test',
+                                                  'xray', 'surgery', 'dental', 'microchip')),
+    qty          INTEGER NOT NULL CHECK (qty >= 1),
+    -- the price of ONE, in whole cents: a line costs qty * unit_cents
+    unit_cents   INTEGER NOT NULL CHECK (unit_cents > 0)
 );
 
 CREATE TABLE IF NOT EXISTS payments (
     payment_id   INTEGER PRIMARY KEY,
-    booking_id   INTEGER NOT NULL REFERENCES bookings(booking_id),
+    appt_id      INTEGER NOT NULL REFERENCES appointments(appt_id),
     paid_at      TEXT    NOT NULL,
     -- whole cents; a negative amount is a refund
     amount_cents INTEGER NOT NULL CHECK (amount_cents <> 0),
-    method       TEXT    NOT NULL CHECK (method IN ('card', 'cash', 'transfer'))
+    method       TEXT    NOT NULL CHECK (method IN ('card', 'cash', 'transfer', 'insurance'))
 );
 
-CREATE TABLE IF NOT EXISTS reviews (
-    review_id   INTEGER PRIMARY KEY,
-    booking_id  INTEGER NOT NULL UNIQUE REFERENCES bookings(booking_id),
-    score       INTEGER NOT NULL CHECK (score BETWEEN 1 AND 5),
-    posted_on   TEXT    NOT NULL,
-    -- NULL for a score left with no words
-    headline    TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_rooms_hotel      ON rooms(hotel_id);
-CREATE INDEX IF NOT EXISTS idx_bookings_guest   ON bookings(guest_id);
-CREATE INDEX IF NOT EXISTS idx_bookings_room    ON bookings(room_id, check_in);
-CREATE INDEX IF NOT EXISTS idx_bookings_checkin ON bookings(check_in);
-CREATE INDEX IF NOT EXISTS idx_charges_booking  ON charges(booking_id);
-CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_id);
-CREATE INDEX IF NOT EXISTS idx_hotels_name      ON hotels(name COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_vets_clinic        ON vets(clinic_id);
+CREATE INDEX IF NOT EXISTS idx_pets_owner         ON pets(owner_id);
+CREATE INDEX IF NOT EXISTS idx_appts_pet          ON appointments(pet_id);
+CREATE INDEX IF NOT EXISTS idx_appts_vet          ON appointments(vet_id, starts_at);
+CREATE INDEX IF NOT EXISTS idx_appts_starts       ON appointments(starts_at);
+CREATE INDEX IF NOT EXISTS idx_treatments_appt    ON treatments(appt_id);
+CREATE INDEX IF NOT EXISTS idx_payments_appt      ON payments(appt_id);
+CREATE INDEX IF NOT EXISTS idx_clinics_name       ON clinics(name COLLATE NOCASE);

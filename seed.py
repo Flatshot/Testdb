@@ -1,4 +1,4 @@
-"""Populate testdb with practice data for a small group of hotels.
+"""Populate testdb with practice data for a small group of veterinary clinics.
 
 Deterministic: the RNG is seeded and no wall-clock dates are used, so running
 this twice produces byte-identical data. Safe to re-run -- it drops every table
@@ -7,22 +7,26 @@ first, so a schema change is picked up.
     python seed.py
 
 The gaps below are deliberate. Questions about anti-joins, NULL handling,
-date ranges, overlaps and COUNT need something real to find:
+time ranges, overlaps, hierarchies and COUNT need something real to find:
 
-  * guests who have never booked, guests with no email, and guests who are
-    not in the loyalty scheme (tier NULL)
-  * a hotel that closes part-way through the data and one that opens during it
-  * a room that is out of service and has never been booked
-  * bookings that were cancelled, some of whose nights were then sold to
-    someone else, so two bookings for one room can overlap -- but never two
-    live ones
-  * guests who booked and did not turn up
-  * bookings for dates after the data ends, and guests still in the house
-    on the last day
-  * stays with no extras, stays whose balance was never paid, deposits
-    refunded (a negative payment) and deposits kept
-  * stays that were reviewed and many that were not, and reviews with a score
-    and no headline
+  * owners with no pet on the books, pets that have never been seen, owners
+    with no email, owners on no care plan (plan NULL), pets with no insurer
+    and pets with no microchip
+  * a clinic that closes part-way through the data and one that opens during
+    it; vets who leave, vets who join, and one who has not started yet and
+    has no appointment at all
+  * vets who report to other vets, up to three steps below a partner
+  * appointments that were cancelled, some of whose time was then given to
+    another animal, so two appointments in one vet's diary can overlap -- and
+    a few emergencies squeezed in on top of a live appointment, so two LIVE
+    ones sometimes do
+  * owners who booked and did not turn up
+  * appointments for dates after the data ends, a few of them for pets that
+    have since died
+  * visits with nothing charged, bills never paid, bills paid in two parts,
+    insurers who pay weeks later or have not paid yet, deposits refunded (a
+    negative payment) and deposits kept, and part of a bill refunded
+  * pets weighed at some visits and not at others
 """
 
 import random
@@ -30,74 +34,106 @@ from datetime import date, datetime, timedelta
 
 import db
 
-SEED = 1356
+SEED = 1416
 
-# Stays are generated across this window and a little beyond it, because
-# people book ahead. The data ends at SNAPSHOT: a booking not yet made by
-# then does not exist, a stay not yet finished has no balance payment, and a
-# guest who arrives after it is still 'booked'.
+# Appointments are generated across this window and a little beyond it,
+# because people book ahead. The data ends at SNAPSHOT: an appointment not
+# yet made by then does not exist, one not yet due is still 'booked', and an
+# insurer who has not paid by then has not paid.
 RANGE_START = date(2025, 1, 1)
-RANGE_END = date(2026, 6, 30)
-SNAPSHOT = datetime(2026, 6, 30, 23, 59)
-HORIZON = RANGE_END + timedelta(days=240)
+RANGE_END = date(2026, 9, 30)
+SNAPSHOT = datetime(2026, 9, 30, 23, 59)
+HORIZON = RANGE_END + timedelta(days=75)
 
-TABLES = ["hotels", "rooms", "guests", "bookings", "charges", "payments", "reviews"]
+TABLES = ["clinics", "vets", "owners", "pets", "appointments", "treatments", "payments"]
 
-# name, town, stars, opened_on, rooms per floor on each floor, how busy it is
-HOTELS = [
-    ("Castle View",     "York",      4, "2012-04-01", [10, 10, 10], 0.30),
-    ("The Old Mill",    "York",      3, "2015-06-15", [9, 9],       0.24),
-    ("Harbour Lights",  "Whitby",    3, "2010-03-20", [8, 8, 8],    0.27),
-    ("Abbey Steps",     "Whitby",    2, "2018-05-01", [6, 6],       0.17),
-    ("Spa Gardens",     "Harrogate", 5, "2009-09-10", [12, 12, 12], 0.26),
-    ("Station House",   "Harrogate", 3, "2019-02-11", [10, 10],     0.22),
-    ("Lakeside Lodge",  "Keswick",   4, "2014-07-04", [11, 11],     0.29),
-    ("Fellfoot Inn",    "Keswick",   2, "2025-09-01", [7, 7],       0.20),
+# name, town, opened_on, closed_on, price factor, open on Saturday mornings,
+# share of the owners
+CLINICS = [
+    ("Riverside Vets",          "Skipton", "2011-03-14", None,         1.15, True,  5),
+    ("Market Square Vets",      "Ripon",   "2014-09-01", None,         1.00, False, 4),
+    ("Hillcrest Animal Clinic", "Otley",   "2008-05-19", None,         1.05, True,  5),
+    ("Mill Lane Vets",          "Ilkley",  "2016-02-08", "2026-04-30", 0.90, False, 3),
+    ("Old Forge Vets",          "Thirsk",  "2025-10-01", None,         0.95, False, 3),
+    ("Beckside Vets",           "Settle",  "2019-06-03", None,         0.92, False, 3),
 ]
-CLOSED_HOTEL = 4                   # Abbey Steps closes part-way through
-CLOSED_ON = date(2026, 3, 1)
-OUT_OF_SERVICE = (5, "312")        # a suite at Spa Gardens, never let
+VILLAGES = ["Gargrave", "Embsay", "Masham", "Boroughbridge", "Pool", "Burley",
+            "Addingham", "Topcliffe", "Giggleswick", "Hellifield"]
 
-RACK = {"single": 6500, "twin": 8000, "double": 8500, "family": 11000, "suite": 16000}
-STAR_FACTOR = {2: 0.70, 3: 0.85, 4: 1.10, 5: 1.50}
-SLEEPS = {"single": [1], "twin": [2], "double": [2], "family": [4, 4, 5], "suite": [2, 2, 3, 4]}
-KIND_MIX = ["double"] * 9 + ["twin"] * 4 + ["single"] * 3 + ["family"] * 3 + ["suite"] * 1
+# clinic, name, grade, reports to (vet_id), hired_on, left_on
+VETS = [
+    (1, "Helen Ashworth",     "partner",  None, "2011-03-14", None),
+    (1, "Tomasz Brzezinski",  "senior",   1,    "2013-08-01", None),
+    (1, "Priya Chandra",      "vet",      2,    "2019-01-07", None),
+    (1, "Owen Driscoll",      "vet",      2,    "2021-06-14", None),
+    (1, "Lucy Evans",         "graduate", 3,    "2025-08-04", None),
+    (2, "Marcus Fenwick",     "partner",  None, "2014-09-01", None),
+    (2, "Aisha Ghani",        "senior",   6,    "2016-03-21", None),
+    (2, "Daniel Hartley",     "vet",      7,    "2020-10-05", None),
+    (2, "Sofia Ilves",        "graduate", 8,    "2024-09-02", None),
+    (3, "Ruth Jessop",        "partner",  None, "2008-05-19", None),
+    (3, "Kwame Kuffour",      "senior",   10,   "2012-11-12", None),
+    (3, "Elena Lindqvist",    "senior",   10,   "2015-04-27", None),
+    (3, "Joe Marsden",        "vet",      11,   "2022-02-14", "2025-11-28"),
+    (3, "Nadia Novak",        "vet",      12,   "2023-07-03", None),
+    (3, "Ben Oyelaran",       "graduate", 14,   "2025-09-01", None),
+    (4, "Grace Pickering",    "partner",  None, "2016-02-08", "2026-04-30"),
+    (4, "Imran Qadir",        "vet",      16,   "2018-05-08", "2026-04-30"),
+    (4, "Hannah Rowe",        "graduate", 17,   "2024-08-12", "2026-04-30"),
+    (5, "Callum Sinclair",    "partner",  None, "2025-10-01", None),
+    (5, "Yuki Tanaka",        "vet",      19,   "2025-10-01", None),
+    (5, "Megan Underwood",    "graduate", 20,   "2026-02-02", None),
+    (6, "Stephen Vance",      "partner",  None, "2019-06-03", None),
+    (6, "Laura Whitlock",     "senior",   22,   "2020-01-13", None),
+    (6, "Arjun Yadav",        "vet",      23,   "2023-03-06", None),
+    (6, "Zoe Abbott",         "graduate", 24,   "2026-10-05", None),   # not started yet
+]
+WORKLOAD = {"partner": 0.65, "senior": 1.0, "vet": 1.05, "graduate": 0.8}
 
-BREAKFAST = {2: 900, 3: 1200, 4: 1500, 5: 2200}          # cents per adult
-PARKING = [1200, 900, 700, 500, 1800, 1000, 800, 400]    # cents per night, by hotel
-SPA_PRICES = [4500, 6000, 7500, 9500, 12000]
+REASONS = (["checkup"] * 26 + ["vaccination"] * 22 + ["illness"] * 24 + ["injury"] * 9
+           + ["dental"] * 6 + ["surgery"] * 8 + ["emergency"] * 5)
+MINUTES = {"checkup": [20], "vaccination": [15], "illness": [20, 30, 30], "injury": [30],
+           "dental": [45], "surgery": [60, 90, 120], "emergency": [30, 45, 60]}
+WEIGHED = {"checkup": 0.90, "vaccination": 0.80, "illness": 0.70, "injury": 0.50,
+           "dental": 0.60, "surgery": 0.95, "emergency": 0.40}
+FILL = 0.21                        # chance that a free slot in a diary is taken
 
-CHANNELS = ["web"] * 50 + ["phone"] * 22 + ["agent"] * 18 + ["walk_in"] * 10
-CHANNEL_FACTOR = {"web": 0.95, "phone": 1.00, "agent": 0.88, "walk_in": 1.00}
-SEASON = {1: 0.85, 2: 0.85, 3: 0.95, 4: 1.00, 5: 1.00, 6: 1.05,
-          7: 1.20, 8: 1.20, 9: 1.00, 10: 0.95, 11: 0.90, 12: 1.10}
-BUSY = {1: 0.70, 2: 0.75, 3: 0.90, 4: 1.00, 5: 1.05, 6: 1.10,
-        7: 1.30, 8: 1.30, 9: 1.05, 10: 0.95, 11: 0.80, 12: 1.00}
-NIGHTS = [1] * 7 + [2] * 9 + [3] * 6 + [4] * 3 + [5] * 2 + [7] * 2 + [10, 14]
+PRICE = {"consultation": 4800, "vaccine": 3600, "microchip": 2200}
+MEDICATION = [900, 1200, 1450, 1800, 2400, 2950, 3600, 4200]
+TEST = [5500, 6500, 8500, 11000]
+XRAY = [12500, 14500, 18000]
+SURGERY = [28000, 36000, 45000, 58000, 72000, 95000, 140000]
+DENTAL = [16000, 19500, 24000, 34000]
+DEPOSIT = 5000                     # taken when a surgery is booked
 
-FIRST = ["Agnes", "Benedict", "Callum", "Deepa", "Edmund", "Fatima", "Gwen",
-         "Hugo", "Ingrid", "Jamal", "Kirsty", "Lorenzo", "Mei", "Niall",
-         "Ottilie", "Pavel", "Rhiannon", "Sanjay", "Tabitha", "Ulrich",
-         "Valentina", "Winston", "Yasmin", "Zeno"]
-LAST = ["Ainsworth", "Bianchi", "Castellanos", "Devlin", "Eriksen", "Fofanah",
-        "Gallagher", "Hargreaves", "Ivanova", "Jorgensen", "Kowalczyk",
-        "Lambert", "Mwangi", "Nightingale", "O'Rourke", "Pemberton", "Qureshi",
-        "Rosenthal", "Shrestha", "Thackeray", "Underhill", "Vasquez",
-        "Wetherby", "Yamamoto", "Zubair"]
-COUNTRIES = ["GB"] * 68 + ["IE"] * 7 + ["DE"] * 6 + ["FR"] * 5 + ["NL"] * 4 + ["US"] * 5 + ["ES"] * 3 + ["IT"] * 2
+SPECIES = ["dog"] * 48 + ["cat"] * 36 + ["rabbit"] * 9 + ["bird"] * 4 + ["reptile"] * 3
+CHIPPED = {"dog": 0.92, "cat": 0.70, "rabbit": 0.10, "bird": 0.0, "reptile": 0.0}
+INSURED = {"dog": 0.35, "cat": 0.25, "rabbit": 0.08, "bird": 0.0, "reptile": 0.0}
+INSURERS = ["Petsure"] * 5 + ["Tailwind"] * 3 + ["Fourpaws"] * 2
+GRAMS = {"dog": (4000, 42000), "cat": (3000, 6500), "rabbit": (1200, 3200),
+         "bird": (30, 900), "reptile": (80, 4000)}
+
+FIRST = ["Abigail", "Bashir", "Catrin", "Dominic", "Eleri", "Farah", "Gareth",
+         "Harriet", "Idris", "Joanna", "Kofi", "Leona", "Matteo", "Nell",
+         "Osian", "Parveen", "Quentin", "Rosa", "Sunil", "Tegan", "Umar",
+         "Verity", "Wilf", "Xanthe", "Yusuf", "Zara"]
+LAST = ["Appleby", "Barraclough", "Chowdhury", "Dunmore", "Eastwood", "Farrow",
+        "Greenhalgh", "Holroyd", "Iqbal", "Jowett", "Kershaw", "Lockwood",
+        "Metcalfe", "Nowak", "Oldroyd", "Pattinson", "Quigley", "Ramsbottom",
+        "Sutcliffe", "Tordoff", "Uttley", "Varley", "Womersley", "Yeadon",
+        "Zielinski"]
+PET_NAMES = ["Alfie", "Bella", "Biscuit", "Bramble", "Charlie", "Clover", "Coco",
+             "Daisy", "Dexter", "Ember", "Fern", "Finn", "Ginger", "Hazel",
+             "Indie", "Jasper", "Kiwi", "Luna", "Maple", "Milo", "Mango",
+             "Nutmeg", "Olive", "Oscar", "Pepper", "Pip", "Poppy", "Rex",
+             "Rolo", "Rusty", "Sage", "Shadow", "Smudge", "Teddy", "Tilly",
+             "Toffee", "Willow", "Winston", "Ziggy", "Zola"]
 MAIL = ["example.com", "example.org", "example.net", "mail.example"]
-HEADLINES = {
-    1: ["Never again", "Dirty room, rude staff", "Not as advertised", "Avoid"],
-    2: ["Disappointing", "Tired and noisy", "Expected better", "Cold room"],
-    3: ["Fine for one night", "Average", "Good location, dated rooms", "Does the job"],
-    4: ["Very comfortable", "Friendly staff", "Good value", "Would stay again", "Lovely breakfast"],
-    5: ["Perfect weekend", "Could not fault it", "Outstanding", "A real treat", "Best stay this year"],
-}
-SCORES = {5: [1, 2, 5, 22, 70], 4: [2, 4, 12, 40, 42], 3: [4, 8, 22, 40, 26], 2: [8, 14, 30, 32, 16]}
 
-N_GUESTS = 1600
-NEVER_BOOKED = 95                  # the last so many guests have no booking
-REGULARS = 260                     # the first so many guests come back often
+N_OWNERS = 2400
+NO_PETS = 70                       # the last so many owners have no pet on the books
+NEVER_SEEN = 130                   # the last so many pets have never had an appointment
+PET_COUNT = [1] * 60 + [2] * 27 + [3] * 10 + [4] * 3
 
 
 def _d(d):
@@ -122,272 +158,389 @@ def seed():
                     "SELECT name FROM sqlite_master WHERE type='table'"
                     " AND name NOT LIKE 'sqlite_%'")]:
                 conn.execute(f'DROP TABLE IF EXISTS "{t}"')
+            for v in [r[0] for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='view'")]:
+                conn.execute(f'DROP VIEW IF EXISTS "{v}"')
         conn.executescript(db.SCHEMA_PATH.read_text(encoding="utf-8"))
         conn.execute("PRAGMA foreign_keys=ON")
 
-        # ---- hotels: eight, one closes and one opens -----------------------
+        # ---- clinics and vets ----------------------------------------------
         with conn:
             conn.executemany(
-                "INSERT INTO hotels (hotel_id, name, town, stars, opened_on, closed_on)"
-                " VALUES (?,?,?,?,?,?)",
-                [(i + 1, n, town, stars, opened, _d(CLOSED_ON) if i + 1 == CLOSED_HOTEL else None)
-                 for i, (n, town, stars, opened, _, _) in enumerate(HOTELS)])
-
-        # ---- rooms: a list price by kind, stars and floor ------------------
-        rooms = []                 # (hotel_id, room_no, floor, kind, sleeps, rack)
-        for h, (_, _, stars, _, floors, _) in enumerate(HOTELS, 1):
-            for floor, count in enumerate(floors, 1):
-                for n in range(1, count + 1):
-                    kind = rng.choice(KIND_MIX)
-                    if stars == 2 and kind == "suite":
-                        kind = "double"
-                    if (h, f"{floor}{n:02d}") == OUT_OF_SERVICE:
-                        kind = "suite"
-                    rack = _round(RACK[kind] * STAR_FACTOR[stars] + 250 * (floor - 1)
-                                  + rng.choice([0, 0, 250, 500]), 50)
-                    rooms.append((h, f"{floor}{n:02d}", floor, kind,
-                                  rng.choice(SLEEPS[kind]), rack))
-        with conn:
+                "INSERT INTO clinics (clinic_id, name, town, opened_on, closed_on) VALUES (?,?,?,?,?)",
+                [(i, n, town, opened, closed)
+                 for i, (n, town, opened, closed, _, _, _) in enumerate(CLINICS, 1)])
             conn.executemany(
-                "INSERT INTO rooms (hotel_id, room_no, floor, kind, sleeps, rack_cents)"
-                " VALUES (?,?,?,?,?,?)", rooms)
+                "INSERT INTO vets (vet_id, clinic_id, name, grade, reports_to, hired_on, left_on)"
+                " VALUES (?,?,?,?,?,?,?)",
+                [(i, c, n, g, boss, hired, left)
+                 for i, (c, n, g, boss, hired, left) in enumerate(VETS, 1)])
 
-        # ---- guests: joined_on is filled in once their bookings are known ---
-        guests = []                # [name, country, email, tier]
-        for _ in range(N_GUESTS):
+        # ---- owners: registered_on is filled in once appointments are known -
+        home_weights = [c[6] for c in CLINICS]
+        owners = []                # [name, town, email, plan]
+        owner_home = []            # clinic_id each owner lives nearest
+        for _ in range(N_OWNERS):
             first, last = rng.choice(FIRST), rng.choice(LAST)
+            home = rng.choices(range(1, len(CLINICS) + 1), weights=home_weights)[0]
+            town = CLINICS[home - 1][1] if rng.random() < 0.8 else rng.choice(VILLAGES)
             email = None
             if rng.random() > 0.18:
-                local = f"{first}.{last}".lower().replace("'", "")
-                email = f"{local}{rng.randint(1, 99)}@{rng.choice(MAIL)}"
+                email = f"{first}.{last}{rng.randint(1, 99)}@{rng.choice(MAIL)}".lower()
             r = rng.random()
-            tier = "gold" if r < 0.06 else "silver" if r < 0.22 else None
-            guests.append([f"{first} {last}", rng.choice(COUNTRIES), email, tier])
-        bookable = N_GUESTS - NEVER_BOOKED
+            plan = "plus" if r < 0.07 else "basic" if r < 0.22 else None
+            owners.append([f"{first} {last}", town, email, plan])
+            owner_home.append(home)
 
-        def pick_guest():
-            if rng.random() < 0.35:
-                return rng.randint(1, REGULARS)
-            return rng.randint(1, bookable)
+        # ---- pets ------------------------------------------------------------
+        pets = []                  # dicts; pet_id is position + 1
+        chips = set()
+        for o in range(1, N_OWNERS - NO_PETS + 1):
+            for _ in range(rng.choice(PET_COUNT)):
+                species = rng.choice(SPECIES)
+                born = date(2026, 6, 1) - timedelta(days=int(rng.triangular(0, 5800, 1500)))
+                chip = None
+                if rng.random() < CHIPPED[species]:
+                    while chip is None or chip in chips:
+                        chip = "9820" + "".join(str(rng.randint(0, 9)) for _ in range(11))
+                    chips.add(chip)
+                insurer = rng.choice(INSURERS) if rng.random() < INSURED[species] else None
+                lo, hi = GRAMS[species]
+                pets.append(dict(owner=o, name=rng.choice(PET_NAMES), species=species,
+                                 sex=rng.choice("FM"), born=born, died=None, chip=chip,
+                                 insurer=insurer, grams=rng.uniform(lo, hi), drift=1.0))
+        seen_pets = len(pets) - NEVER_SEEN
+        by_home = {c: [] for c in range(1, len(CLINICS) + 1)}
+        for p in range(1, seen_pets + 1):
+            by_home[owner_home[pets[p - 1]["owner"] - 1]].append(p)
 
-        # ---- bookings: each room's calendar, walked night by night ---------
+        def pick_pet(clinic, day):
+            for _ in range(20):
+                if rng.random() < 0.85:
+                    local = by_home[clinic]
+                    # the first fifth of a clinic's animals are its regulars
+                    p = rng.choice(local[:len(local) // 5]) if rng.random() < 0.3 else rng.choice(local)
+                else:
+                    p = rng.randint(1, seen_pets)
+                if pets[p - 1]["born"] < day:
+                    return p
+            return None
+
+        # ---- appointments: each vet's diary, walked through the day ---------
         raw = []                   # dicts, given ids once sorted by booked_at
 
-        def make(room_id, room, hotel, check_in, check_out, earliest=None):
-            """One booking for the slot, or None if nobody has made it yet."""
-            h, _, _, kind, sleeps, rack = room
-            stars = HOTELS[h - 1][2]
-            future = check_in > RANGE_END
-            channel = rng.choice(CHANNELS)
-            if future and channel == "walk_in":
-                channel = "web"
-            if channel == "walk_in":
+        def make(vet, clinic, grade, start, minutes, reason, earliest=None):
+            """One appointment for the slot, or None if nobody has made it yet."""
+            day = start.date()
+            pet = pick_pet(clinic, day)
+            if pet is None:
+                return None
+            species = pets[pet - 1]["species"]
+            if species in ("bird", "reptile") and reason in ("dental", "vaccination"):
+                reason = "checkup"
+            if reason == "emergency":
                 lead = 0
-            elif channel == "web":
-                lead = int(rng.triangular(0, 150, 8))
-            elif channel == "phone":
-                lead = int(rng.triangular(0, 60, 4))
+            elif reason == "checkup":
+                lead = int(rng.triangular(0, 45, 10))
+            elif reason == "vaccination":
+                lead = int(rng.triangular(0, 60, 14))
+            elif reason == "illness":
+                lead = int(rng.triangular(0, 6, 1))
+            elif reason == "injury":
+                lead = int(rng.triangular(0, 3, 0))
+            elif reason == "dental":
+                lead = int(rng.triangular(3, 60, 21))
             else:
-                lead = int(rng.triangular(7, 240, 45))
-            booked = datetime.combine(check_in - timedelta(days=lead), datetime.min.time()) \
-                + timedelta(hours=rng.randint(7, 21), minutes=rng.randint(0, 59))
-            if channel == "walk_in":
-                booked = booked.replace(hour=rng.randint(13, 21))
+                lead = int(rng.triangular(5, 50, 14))
+            if lead == 0:
+                booked = start - timedelta(minutes=rng.randint(20, 150))
+            else:
+                booked = datetime.combine(day - timedelta(days=lead), datetime.min.time()) \
+                    + timedelta(hours=rng.randint(8, 17), minutes=rng.randint(0, 59))
             if earliest is not None and booked <= earliest:
-                booked = earliest + timedelta(hours=rng.randint(1, 40), minutes=rng.randint(0, 59))
-                if booked.date() > check_in:
+                booked = earliest + timedelta(minutes=rng.randint(5, 600))
+                if booked >= start:
                     return None
             if booked > SNAPSHOT:
                 return None
-            guest = pick_guest()
-            if kind == "single":
-                adults, children = 1, 0
-            elif kind in ("twin", "double"):
-                adults, children = (1 if rng.random() < 0.27 else 2), 0
-            elif kind == "family":
-                adults, children = 2, rng.randint(1, sleeps - 2)
-            else:
-                adults = 2
-                children = rng.randint(0, sleeps - 2) if rng.random() < 0.3 else 0
-            tier = guests[guest - 1][3]
-            rate = _round(rack * CHANNEL_FACTOR[channel] * SEASON[check_in.month]
-                          * {"gold": 0.90, "silver": 0.95, None: 1.0}[tier], 50)
-            return dict(guest=guest, room_id=room_id, hotel=h, stars=stars, booked=booked,
-                        check_in=check_in, check_out=check_out, adults=adults,
-                        children=children, channel=channel, rate=rate,
-                        status=None, cancelled=None)
+            return dict(pet=pet, vet=vet, clinic=clinic, booked=booked, start=start,
+                        end=start + timedelta(minutes=minutes), reason=reason,
+                        status=None, cancelled=None, weight=None)
 
-        for room_id, room in enumerate(rooms, 1):
-            h = room[0]
-            if (h, room[1]) == OUT_OF_SERVICE:
-                continue
-            name, _, stars, opened, _, busy = HOTELS[h - 1]
-            day = max(RANGE_START, date.fromisoformat(opened))
-            last_night = HORIZON
-            if h == CLOSED_HOTEL:
-                last_night = CLOSED_ON
-            while day < last_night:
-                p = busy * BUSY[day.month] * (1.15 if day.weekday() in (4, 5) else 1.0)
-                if rng.random() > p:
+        def settle(a):
+            """Give a live appointment its status."""
+            if a["start"].date() > RANGE_END:
+                a["status"] = "booked"
+            elif a["reason"] != "emergency" and rng.random() < 0.04:
+                a["status"] = "no_show"
+            else:
+                a["status"] = "attended"
+
+        for vet, (clinic, _, grade, _, hired, left) in enumerate(VETS, 1):
+            _, _, opened, closed, _, saturdays, _ = CLINICS[clinic - 1]
+            if date.fromisoformat(hired) > RANGE_END:
+                continue               # has not started: no diary yet
+            day = max(RANGE_START, date.fromisoformat(hired), date.fromisoformat(opened))
+            stop = HORIZON
+            if left:
+                stop = min(stop, date.fromisoformat(left) + timedelta(days=1))
+            while day < stop:
+                weekday = day.weekday()
+                if weekday == 6 or (weekday == 5 and not saturdays) or rng.random() < 0.07:
                     day += timedelta(days=1)
                     continue
-                out = min(day + timedelta(days=rng.choice(NIGHTS)), last_night)
-                b = make(room_id, room, h, day, out)
-                if b is None:
-                    day += timedelta(days=1)
-                    continue
-                # some bookings are cancelled, and some of those nights re-let
-                if rng.random() < 0.11:
-                    latest = min(datetime.combine(day, datetime.min.time()) + timedelta(hours=12), SNAPSHOT)
-                    span = int((latest - b["booked"]).total_seconds() // 60)
-                    if span > 90:
-                        b["status"] = "cancelled"
-                        b["cancelled"] = b["booked"] + timedelta(minutes=rng.randint(60, span))
-                        raw.append(b)
-                        if rng.random() < 0.6:
-                            # the new guest takes some or all of the freed nights
-                            start = day
-                            if rng.random() < 0.5:
-                                start += timedelta(days=rng.randint(0, (out - day).days - 1))
-                            end = min(start + timedelta(days=rng.choice(NIGHTS)), out)
-                            again = make(room_id, room, h, start, end, earliest=b["cancelled"])
-                            if again is not None:
-                                b = again
-                            else:
-                                day = out
-                                continue
-                        else:
-                            day = out
-                            continue
-                if b["check_in"] > RANGE_END:
-                    b["status"] = "booked"
-                elif b["channel"] != "walk_in" and rng.random() < 0.03:
-                    b["status"] = "no_show"
-                else:
-                    b["status"] = "stayed"
-                raw.append(b)
-                day = out
-
-        raw.sort(key=lambda b: (b["booked"], b["room_id"], b["check_in"]))
-        for i, b in enumerate(raw, 1):
-            b["id"] = i
-
-        # a guest joins the day they first book, or was known some time before
-        first_seen = {}
-        for b in raw:
-            first_seen.setdefault(b["guest"], b["booked"].date())
-        for g, row in enumerate(guests, 1):
-            if g in first_seen:
-                joined = first_seen[g]
-                if rng.random() < 0.2:
-                    joined -= timedelta(days=rng.randint(30, 1800))
-            else:
-                joined = date(2021, 1, 1) + timedelta(days=rng.randint(0, 2000))
-            row.append(_d(joined))
-        with conn:
-            conn.executemany(
-                "INSERT INTO guests (name, country, email, tier, joined_on) VALUES (?,?,?,?,?)",
-                guests)
-            conn.executemany(
-                "INSERT INTO bookings (booking_id, guest_id, room_id, booked_at, check_in, check_out,"
-                " adults, children, channel, rate_cents, status, cancelled_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                [(b["id"], b["guest"], b["room_id"], _t(b["booked"]), _d(b["check_in"]),
-                  _d(b["check_out"]), b["adults"], b["children"], b["channel"], b["rate"],
-                  b["status"], _t(b["cancelled"]) if b["cancelled"] else None) for b in raw])
-
-        # ---- charges, payments and reviews ---------------------------------
-        charges, payments, reviews = [], [], []
-        for b in raw:
-            h, stars = b["hotel"], b["stars"]
-            nights = (b["check_out"] - b["check_in"]).days
-            room_total = nights * b["rate"]
-
-            # a deposit when the booking was made
-            deposit, method = 0, None
-            if b["channel"] == "web":
-                deposit, method = b["rate"], "card"
-                when = b["booked"] + timedelta(minutes=rng.randint(2, 9))
-            elif b["channel"] == "agent" and rng.random() < 0.6:
-                deposit, method = _round(room_total * 0.2, 100), "transfer"
-                when = b["booked"] + timedelta(days=rng.randint(1, 5), minutes=rng.randint(0, 300))
-            elif b["channel"] == "phone" and rng.random() < 0.3:
-                deposit, method = b["rate"], "card"
-                when = b["booked"] + timedelta(minutes=rng.randint(3, 25))
-            if deposit and (when > SNAPSHOT or when.date() > b["check_in"]):
-                deposit = 0
-            if deposit:
-                payments.append((b["id"], when, deposit, method))
-                # cancelled a week or more ahead: the deposit goes back
-                if b["status"] == "cancelled" and (b["check_in"] - b["cancelled"].date()).days >= 7:
-                    back = b["cancelled"] + timedelta(minutes=rng.randint(5, 600))
-                    if back <= SNAPSHOT:
-                        payments.append((b["id"], back, -deposit, method))
-
-            if b["status"] != "stayed":
-                continue
-
-            extras = 0
-            takes_breakfast = rng.random() < 0.55
-            has_car = rng.random() < 0.30
-            for n in range(nights):
-                night = b["check_in"] + timedelta(days=n)
-                if night > RANGE_END:
-                    break
+                ahead = (day - RANGE_END).days
+                p = FILL * WORKLOAD[grade] * (1.0 if ahead <= 0 else max(0.0, 0.8 - ahead / 60))
+                t = datetime.combine(day, datetime.min.time()) + timedelta(hours=9, minutes=rng.choice([0, 0, 10, 20]))
+                close = datetime.combine(day, datetime.min.time()) \
+                    + (timedelta(hours=12, minutes=30) if weekday == 5 else timedelta(hours=17, minutes=30))
                 todays = []
-                if has_car:
-                    todays.append(("parking", PARKING[h - 1], night))
-                if rng.random() < 0.22:
-                    todays.append(("bar", _round(rng.randint(450, 4200), 10), night))
-                if rng.random() < 0.15:
-                    todays.append(("restaurant", _round(rng.randint(1800, 9500), 10), night))
-                if stars >= 4 and rng.random() < 0.07:
-                    todays.append(("spa", rng.choice(SPA_PRICES), night))
-                if rng.random() < 0.03:
-                    todays.append(("laundry", _round(rng.randint(800, 2600), 10), night))
-                if takes_breakfast and night + timedelta(days=1) <= RANGE_END:
-                    todays.append(("breakfast", BREAKFAST[stars] * b["adults"], night + timedelta(days=1)))
-                for kind, cents, on in todays:
-                    charges.append((b["id"], kind, cents, on))
-                    extras += cents
+                while True:
+                    reason = rng.choice(REASONS)
+                    if reason == "surgery" and (grade == "graduate" or weekday == 5):
+                        reason = "checkup"
+                    if reason == "emergency" and ahead > 0:
+                        reason = "illness"
+                    minutes = rng.choice(MINUTES[reason])
+                    if t + timedelta(minutes=minutes) > close:
+                        break
+                    if rng.random() > p:
+                        t += timedelta(minutes=rng.choice([20, 30, 45, 60]))
+                        continue
+                    a = make(vet, clinic, grade, t, minutes, reason)
+                    t += timedelta(minutes=minutes + rng.choice([0, 0, 0, 5, 10, 10, 20, 30]))
+                    if a is None:
+                        continue
+                    # some are cancelled, and some of that time is given away again
+                    if rng.random() < 0.09:
+                        latest = min(a["start"] - timedelta(minutes=30), SNAPSHOT)
+                        span = int((latest - a["booked"]).total_seconds() // 60)
+                        if span > 60:
+                            a["status"] = "cancelled"
+                            a["cancelled"] = a["booked"] + timedelta(minutes=rng.randint(30, span))
+                            raw.append(a)
+                            if rng.random() < 0.55:
+                                again_reason = rng.choice(["checkup", "illness", "illness", "injury", "vaccination"])
+                                again_minutes = min(rng.choice(MINUTES[again_reason]),
+                                                    int((a["end"] - a["start"]).total_seconds() // 60))
+                                later = a["start"] + timedelta(minutes=rng.choice([0, 0, 0, 5, 10]))
+                                if later + timedelta(minutes=again_minutes) > a["end"]:
+                                    later = a["start"]
+                                again = make(vet, clinic, grade, later, again_minutes, again_reason,
+                                             earliest=a["cancelled"])
+                                if again is not None:
+                                    settle(again)
+                                    raw.append(again)
+                                    todays.append(again)
+                            continue
+                    settle(a)
+                    raw.append(a)
+                    todays.append(a)
+                # now and then an emergency is squeezed in on top of a live one
+                live = [a for a in todays if a["status"] == "attended"]
+                if live and rng.random() < 0.009:
+                    under = rng.choice(live)
+                    start = under["start"] + timedelta(minutes=rng.choice([5, 10, 15]))
+                    extra = make(vet, clinic, grade, start, rng.choice([30, 45]), "emergency")
+                    if extra is not None:
+                        extra["status"] = "attended"
+                        raw.append(extra)
+                day += timedelta(days=1)
 
-            if b["check_out"] > RANGE_END:
-                continue                                    # still in the house
+        raw.sort(key=lambda a: (a["booked"], a["vet"], a["start"]))
+        for i, a in enumerate(raw, 1):
+            a["id"] = i
 
-            # the balance, at the desk on the way out
-            balance = room_total + extras - deposit
-            unpaid = rng.random() < (0.15 if b["channel"] == "agent" else 0.045)
-            if balance > 0 and not unpaid:
-                at = datetime.combine(b["check_out"], datetime.min.time()) \
-                    + timedelta(hours=rng.randint(7, 11), minutes=rng.randint(0, 59))
-                how = rng.choice(["card"] * 15 + ["cash"] * 3 + ["transfer"] * 2)
-                if rng.random() < 0.05 and balance > 4000:
-                    part = _round(balance * rng.uniform(0.2, 0.6), 100)
-                    payments.append((b["id"], at, part, "cash"))
-                    payments.append((b["id"], at + timedelta(minutes=1), balance - part, "card"))
-                else:
-                    payments.append((b["id"], at, balance, how))
+        # ---- weights: recorded at some visits, drifting from one to the next
+        for a in sorted(raw, key=lambda a: a["start"]):
+            if a["status"] != "attended" or rng.random() > WEIGHED[a["reason"]]:
+                continue
+            pet = pets[a["pet"] - 1]
+            pet["drift"] *= rng.uniform(0.97, 1.035)
+            age = (a["start"].date() - pet["born"]).days
+            growth = 1.0 if age >= 365 else 0.25 + 0.75 * age / 365
+            a["weight"] = _round(pet["grams"] * growth * pet["drift"], 1 if pet["species"] == "bird" else 10)
 
-            if rng.random() < 0.27:
-                posted = b["check_out"] + timedelta(days=rng.randint(1, 21))
-                if posted <= RANGE_END:
-                    score = rng.choices([1, 2, 3, 4, 5], weights=SCORES[stars])[0]
-                    headline = None if rng.random() < 0.35 else rng.choice(HEADLINES[score])
-                    reviews.append((b["id"], score, posted, headline))
+        # ---- some animals die, a few with an appointment still in the diary --
+        last_seen = {}
+        for a in raw:
+            if a["start"] <= SNAPSHOT:
+                d = a["start"].date()
+                if a["pet"] not in last_seen or d > last_seen[a["pet"]]:
+                    last_seen[a["pet"]] = d
+        for p, seen in sorted(last_seen.items()):
+            pet = pets[p - 1]
+            age = (seen - pet["born"]).days
+            if rng.random() < (0.11 if age > 3650 else 0.035 if age > 2200 else 0.008):
+                died = seen + timedelta(days=rng.randint(0, 20))
+                if died <= RANGE_END:
+                    pet["died"] = died
 
-        charges.sort(key=lambda c: (c[3], c[0]))
-        payments.sort(key=lambda p: (p[1], p[0]))
-        reviews.sort(key=lambda r: (r[2], r[0]))
+        # an owner registers the day they first book, or was known before
+        first_seen = {}
+        for a in raw:
+            first_seen.setdefault(pets[a["pet"] - 1]["owner"], a["booked"].date())
+        for o, row in enumerate(owners, 1):
+            if o in first_seen:
+                registered = first_seen[o]
+                if rng.random() < 0.3:
+                    registered -= timedelta(days=rng.randint(30, 2500))
+            else:
+                registered = date(2019, 1, 1) + timedelta(days=rng.randint(0, 2700))
+            row.append(_d(registered))
         with conn:
             conn.executemany(
-                "INSERT INTO charges (booking_id, kind, amount_cents, charged_on) VALUES (?,?,?,?)",
-                [(b, k, c, _d(on)) for b, k, c, on in charges])
+                "INSERT INTO owners (name, town, email, plan, registered_on) VALUES (?,?,?,?,?)",
+                owners)
             conn.executemany(
-                "INSERT INTO payments (booking_id, paid_at, amount_cents, method) VALUES (?,?,?,?)",
-                [(b, _t(at), c, m) for b, at, c, m in payments])
+                "INSERT INTO pets (owner_id, name, species, sex, born_on, died_on, microchip, insurer)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                [(p["owner"], p["name"], p["species"], p["sex"], _d(p["born"]),
+                  _d(p["died"]) if p["died"] else None, p["chip"], p["insurer"]) for p in pets])
             conn.executemany(
-                "INSERT INTO reviews (booking_id, score, posted_on, headline) VALUES (?,?,?,?)",
-                [(b, s, _d(on), h) for b, s, on, h in reviews])
+                "INSERT INTO appointments (appt_id, pet_id, vet_id, booked_at, starts_at, ends_at,"
+                " reason, status, cancelled_at, weight_g) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                [(a["id"], a["pet"], a["vet"], _t(a["booked"]), _t(a["start"]), _t(a["end"]),
+                  a["reason"], a["status"], _t(a["cancelled"]) if a["cancelled"] else None,
+                  a["weight"]) for a in raw])
+
+        # ---- treatments and payments -----------------------------------------
+        treatments, payments = [], []
+        for a in raw:
+            pet = pets[a["pet"] - 1]
+            plan = owners[pet["owner"] - 1][3]
+            factor = CLINICS[a["clinic"] - 1][4]
+            reason = a["reason"]
+
+            # a deposit when a surgery is booked
+            deposit = 0
+            if reason == "surgery":
+                when = a["booked"] + timedelta(minutes=rng.randint(2, 12))
+                if when <= SNAPSHOT:
+                    deposit = DEPOSIT
+                    payments.append((a["id"], when, deposit, "card"))
+                    # cancelled two days or more ahead: the deposit goes back
+                    if a["status"] == "cancelled" and a["start"] - a["cancelled"] >= timedelta(days=2):
+                        back = a["cancelled"] + timedelta(minutes=rng.randint(5, 300))
+                        if back <= SNAPSHOT:
+                            payments.append((a["id"], back, -deposit, "card"))
+
+            if a["status"] != "attended":
+                continue
+
+            def price(kind, base):
+                cents = base * factor
+                if kind == "consultation" and plan == "basic":
+                    cents *= 0.8
+                if kind in ("consultation", "vaccine") and plan == "plus":
+                    cents *= 0.5
+                return _round(cents, 50)
+
+            lines = []             # (kind, qty, unit_cents)
+
+            def add(kind, base, qty=1):
+                lines.append((kind, qty, price(kind, base)))
+
+            if reason == "checkup":
+                if rng.random() >= 0.06:           # the rest are free re-checks
+                    add("consultation", PRICE["consultation"])
+                    if rng.random() < 0.25:
+                        add("medication", rng.choice(MEDICATION), rng.randint(1, 3))
+                    if rng.random() < 0.10:
+                        add("test", rng.choice(TEST))
+                    if rng.random() < 0.04 and pet["chip"]:
+                        add("microchip", PRICE["microchip"])
+            elif reason == "vaccination":
+                add("vaccine", PRICE["vaccine"], 2 if rng.random() < 0.3 else 1)
+                if rng.random() < 0.35:
+                    add("consultation", PRICE["consultation"])
+            elif reason == "illness":
+                add("consultation", PRICE["consultation"])
+                if rng.random() < 0.70:
+                    add("medication", rng.choice(MEDICATION), rng.randint(1, 4))
+                if rng.random() < 0.35:
+                    add("test", rng.choice(TEST))
+                if rng.random() < 0.10:
+                    add("xray", rng.choice(XRAY))
+            elif reason == "injury":
+                add("consultation", PRICE["consultation"])
+                if rng.random() < 0.55:
+                    add("xray", rng.choice(XRAY))
+                if rng.random() < 0.65:
+                    add("medication", rng.choice(MEDICATION), rng.randint(1, 3))
+            elif reason == "dental":
+                add("dental", rng.choice(DENTAL))
+                if rng.random() < 0.45:
+                    add("medication", rng.choice(MEDICATION), rng.randint(1, 2))
+                if rng.random() < 0.20:
+                    add("xray", rng.choice(XRAY))
+            elif reason == "surgery":
+                add("surgery", rng.choice(SURGERY))
+                if rng.random() < 0.80:
+                    add("medication", rng.choice(MEDICATION), rng.randint(1, 3))
+                if rng.random() < 0.50:
+                    add("test", rng.choice(TEST))
+            else:                                   # emergency
+                add("consultation", PRICE["consultation"] * 1.8)
+                if rng.random() < 0.60:
+                    add("test", rng.choice(TEST))
+                if rng.random() < 0.40:
+                    add("xray", rng.choice(XRAY))
+                if rng.random() < 0.70:
+                    add("medication", rng.choice(MEDICATION), rng.randint(1, 4))
+                if rng.random() < 0.15:
+                    add("surgery", rng.choice(SURGERY))
+            for kind, qty, unit in lines:
+                treatments.append((a["id"], kind, qty, unit))
+            bill = sum(qty * unit for _, qty, unit in lines)
+            if bill == 0:
+                continue
+
+            at = a["end"] + timedelta(minutes=rng.randint(2, 15))
+            how = rng.choice(["card"] * 15 + ["cash"] * 2 + ["transfer"] * 3)
+            claim = pet["insurer"] and bill >= 20000 and reason in (
+                "illness", "injury", "dental", "surgery", "emergency")
+            paid_by_owner = 0
+            if claim:
+                # the insurer pays four fifths, weeks later, if it pays at all
+                insured = _round(bill * 0.8, 100)
+                owner_part = bill - insured - deposit
+                if owner_part <= 0:
+                    insured, owner_part = bill - deposit, 0
+                if owner_part > 0 and rng.random() >= 0.03:
+                    payments.append((a["id"], at, owner_part, how))
+                    paid_by_owner = owner_part
+                settled = datetime.combine(a["end"].date() + timedelta(days=rng.randint(6, 45)),
+                                           datetime.min.time()) \
+                    + timedelta(hours=rng.randint(10, 15), minutes=rng.randint(0, 59))
+                if settled <= SNAPSHOT and rng.random() >= 0.03:
+                    payments.append((a["id"], settled, insured, "insurance"))
+            else:
+                balance = bill - deposit
+                if balance > 0 and rng.random() >= 0.045:
+                    if rng.random() < 0.05 and balance > 4000:
+                        part = _round(balance * rng.uniform(0.2, 0.6), 100)
+                        payments.append((a["id"], at, part, "cash"))
+                        payments.append((a["id"], at + timedelta(minutes=1), balance - part, "card"))
+                        how = "card"
+                    else:
+                        payments.append((a["id"], at, balance, how))
+                    paid_by_owner = balance
+            # now and then one line of the bill is given back
+            if paid_by_owner and rng.random() < 0.012:
+                kind, qty, unit = rng.choice(lines)
+                back = at + timedelta(days=rng.randint(2, 20), minutes=rng.randint(0, 400))
+                if qty * unit <= paid_by_owner and back <= SNAPSHOT:
+                    payments.append((a["id"], back, -qty * unit, how))
+
+        treatments.sort(key=lambda t: t[0])
+        payments.sort(key=lambda p: (p[1], p[0]))
+        with conn:
+            conn.executemany(
+                "INSERT INTO treatments (appt_id, kind, qty, unit_cents) VALUES (?,?,?,?)", treatments)
+            conn.executemany(
+                "INSERT INTO payments (appt_id, paid_at, amount_cents, method) VALUES (?,?,?,?)",
+                [(i, _t(at), c, m) for i, at, c, m in payments])
         # the sandbox copies this file into memory for every writable question,
         # so give back the space a re-seed leaves behind
         conn.execute("VACUUM")
