@@ -1,14 +1,15 @@
 """Python practice exercises: fifteen everyday functions over plain values.
 
-The forty-fifth Python set, at the easy level of the last fifteen -- no
-statistics, no dicts, nothing to import -- and the first in a vet's
-terms. Numbers at the surgery: grams written as kilos, minutes added to
-a clock time, the last weight on record, a bill added up from quantity
-and price, a share as a whole percentage. Words on the record: a
-microchip number checked, a surname picked out, a note given its capital
-letter, 'a' or 'an' before an animal, the words inside square brackets.
-Lists in the diary: the longest name, minutes booked from pairs of
-times, a numbered list, vets taking turns, the latest visit of one pet.
+The forty-sixth Python set, at the easy level of the last sixteen -- no
+statistics, no dicts, nothing to import -- and the second in a vet's
+terms. Counting and money: a price rounded to the nearest 50 cents, the
+pets overdue a booster, the refunds in a list of payments, the digits of
+a chip number added up, the weeks a diet will take. Text on the screen:
+a note that is blank, a title underlined, a phone number stripped to its
+digits, a name that begins with Dr, a date turned round for a letter.
+Lists and rows: pets sorted into two piles, a name moved to the front of
+a queue, each day's takings from a list of lists, every other day of a
+rota, the youngest animal in a list of rows.
 
 Every question is a `kind="function"`: the editor defines a function named
 `func`. Run calls it once per case in `cases` and shows each call and its
@@ -26,580 +27,578 @@ The code runs in a separate interpreter with a time limit (see pyrun.py).
 import pyrun
 
 EXERCISES = [
-    # ============================================ 1 Numbers at the surgery
+    # ============================================== 1 Counting and money
     dict(
-        id=1, ledger="P671", concept="PY3 two decimal places, always", tier="1 - Numbers at the surgery",
-        title="Grams on the scales, kilos on the card", kind="function",
-        func="kilos",
-        cases=[(4250,), (4500,), (12000,), (35,), (27580,), (0,)],
+        id=1, ledger="P686", concept="PY3 round to the nearest 50", tier="1 - Counting and money",
+        title="Prices end in 00 or 50", kind="function",
+        func="round_to_50",
+        cases=[(4830,), (4820,), (4825,), (4800,), (20,), (4874,), (4875,)],
         prompt=(
-            "The scales give grams and the record card wants kilos."
-            " Write a function `kilos(grams)` that returns the weight"
-            " in kilograms as text, ALWAYS with two digits after the"
-            " point, followed by a space and 'kg'. Dividing by 1000"
-            " gives the number; inside an f-string's braces a format"
-            " spec after a colon fixes how many decimal places are"
-            " shown.\n\n"
-            "  kilos(4250) -> '4.25 kg'\n"
-            "  kilos(4500) -> '4.50 kg'\n\n"
-            "Return: a string."
-        ),
-        solution=("def kilos(grams):\n"
-                  "    return f\"{grams / 1000:.2f} kg\"\n"),
-        trap=("def kilos(grams):\n"
-              "    return str(grams / 1000) + \" kg\"\n"),
-        note="{grams / 1000:.2f} divides, then writes the result with"
-             " exactly two digits after the point, rounding or adding"
-             " zeros as needed. The trap turns the number into text"
-             " with str, which writes as few digits as it can: '4.25"
-             " kg' is right by luck, 4500 gives '4.5 kg', 12000 gives"
-             " '12.0 kg' and 35 grams gives '0.035 kg'. A column of"
-             " those does not line up, and '4.5' beside '4.25' reads"
-             " as less precise than it is. How a number is SHOWN is"
-             " a separate decision from what it is, and the format"
-             " spec is where it is made. ROUND in SQL has the same"
-             " gap: it changes the value, not the number of digits"
-             " printed.",
-    ),
-    dict(
-        id=2, ledger="P672", concept="PY3 add minutes to a clock time", tier="1 - Numbers at the surgery",
-        title="When does the appointment end?", kind="function",
-        func="add_minutes",
-        cases=[("09:50", 25), ("14:00", 120), ("09:05", 0), ("16:45", 15), ("08:30", 20), ("11:59", 1)],
-        prompt=(
-            "An appointment starts at a time written 'HH:MM' and"
-            " lasts a number of minutes. Write a function"
-            " `add_minutes(clock, minutes)` that returns the time it"
-            " ends, written the same way, two digits each side of the"
-            " colon. It never runs past midnight. Turn the start into"
-            " minutes since midnight, add, and turn the total back:"
-            " // 60 gives the hours and % 60 the minutes left over.\n\n"
-            "  add_minutes('09:50', 25) -> '10:15'\n"
-            "  add_minutes('14:00', 120) -> '16:00'\n\n"
-            "Return: a string."
-        ),
-        solution=("def add_minutes(clock, minutes):\n"
-                  "    hours, mins = clock.split(\":\")\n"
-                  "    total = int(hours) * 60 + int(mins) + minutes\n"
-                  "    return f\"{total // 60:02d}:{total % 60:02d}\"\n"),
-        trap=("def add_minutes(clock, minutes):\n"
-              "    hours, mins = clock.split(\":\")\n"
-              "    return f\"{int(hours):02d}:{int(mins) + minutes:02d}\"\n"),
-        note="A clock time is two numbers that carry into each other"
-             " at 60, and the simplest way to do sums with it is to"
-             " stop it being two numbers: everything into minutes,"
-             " add, then // 60 and % 60 to split it again. :02d"
-             " writes each part two digits wide. The trap adds the"
-             " minutes to the minutes and leaves the hour alone: 16:45"
-             " and fifteen minutes is '16:60', 09:50 and twenty-five"
-             " is '09:75', and two hours after 14:00 is '14:120'. It"
-             " is right only when the appointment ends inside the"
-             " hour it began. This is the SQL trick of turning"
-             " timestamps into seconds, in miniature.",
-    ),
-    dict(
-        id=3, ledger="P673", concept="PY4 the last value that is not None", tier="1 - Numbers at the surgery",
-        title="The last weight on record", kind="function",
-        func="last_weight",
-        cases=[([4200, None, 4350, None],), ([4200, 4350],), ([None, None],), ([],), ([None, 510],),
-               ([7260, None, None],)],
-        prompt=(
-            "A pet's visits are listed in order with the weight"
-            " recorded at each, or None if it was not weighed. Write"
-            " a function `last_weight(weights)` that returns the most"
-            " recent weight that was actually recorded, or None if"
-            " there is none. The answer is the last item that is not"
-            " None, which is not always the last item. Compare with"
-            " None using `is not`.\n\n"
-            "  last_weight([4200, None, 4350, None]) -> 4350\n"
-            "  last_weight([None, None]) -> None\n\n"
-            "Return: an int, or None."
-        ),
-        solution=("def last_weight(weights):\n"
-                  "    found = None\n"
-                  "    for w in weights:\n"
-                  "        if w is not None:\n"
-                  "            found = w\n"
-                  "    return found\n"),
-        trap=("def last_weight(weights):\n"
-              "    if not weights:\n"
-              "        return None\n"
-              "    return weights[-1]\n"),
-        note="`found` starts as None and is overwritten by every real"
-             " weight the loop meets, so when the loop ends it holds"
-             " the latest one -- or still None if there was nothing"
-             " to find, including for an empty list. Here overwriting"
-             " is exactly right: for the FIRST charge over the limit"
-             " the loop had to stop, and for the LAST of something it"
-             " has to keep going. The trap takes the final item,"
-             " weights[-1], which is the last VISIT, and returns None"
-             " whenever the pet was not weighed that day. Walking"
-             " reversed(weights) and returning at the first real"
-             " value does the same job from the other end. In SQL"
-             " this was the WHERE weight_g IS NOT NULL before the"
-             " LAG.",
-    ),
-    dict(
-        id=4, ledger="P674", concept="PY4 sum of quantity times price", tier="1 - Numbers at the surgery",
-        title="Adding up the bill", kind="function",
-        func="bill_total",
-        cases=[([[1, 4800], [3, 1200], [1, 6500]],), ([],), ([[2, 3600]],), ([[1, 4800], [1, 2200]],),
-               ([[4, 900], [2, 1450], [1, 14500]],)],
-        prompt=(
-            "A bill is a list of lines, and each line is a small list"
-            " of two numbers: a quantity and the price of one, in"
-            " cents. Write a function `bill_total(lines)` that"
-            " returns what the whole bill comes to. A line costs its"
-            " quantity TIMES its price. An empty bill comes to 0. A"
-            " for loop can unpack each line into two names as it"
-            " goes.\n\n"
-            "  bill_total([[1, 4800], [3, 1200], [1, 6500]]) -> 14900\n"
-            "  bill_total([]) -> 0\n\n"
+            "The clinics price everything to the nearest 50 cents."
+            " Write a function `round_to_50(cents)` that takes a"
+            " whole number of cents, never negative, and returns the"
+            " nearest multiple of 50; an amount exactly half way"
+            " between two goes UP. Whole numbers only: add half of"
+            " 50, then use // to count how many whole fifties fit,"
+            " and multiply back.\n\n"
+            "  round_to_50(4830) -> 4850\n"
+            "  round_to_50(4820) -> 4800\n"
+            "  round_to_50(4825) -> 4850\n\n"
             "Return: an int."
         ),
-        solution=("def bill_total(lines):\n"
+        solution=("def round_to_50(cents):\n"
+                  "    return (cents + 25) // 50 * 50\n"),
+        trap=("def round_to_50(cents):\n"
+              "    return cents // 50 * 50\n"),
+        note="cents // 50 counts the whole fifties in the amount and"
+             " * 50 turns the count back into cents, which always"
+             " rounds DOWN: the trap sends 4830 to 4800 and 4875 to"
+             " 4850. Adding 25 first pushes anything in the upper"
+             " half of a step over the next boundary, so the same"
+             " floor division now lands on the NEAREST fifty, and"
+             " 4825 goes up because 4850 // 50 is 97. It works for"
+             " any step: add half the step, floor-divide by it,"
+             " multiply back. No float ever appears, so there is"
+             " nothing to turn back into an int and no 4850.0.",
+    ),
+    dict(
+        id=2, ledger="P687", concept="PY4 count the items past a limit", tier="1 - Counting and money",
+        title="How many are overdue?", kind="function",
+        func="count_overdue",
+        cases=[([400, 365, 30, 500], 365), ([10, 20], 365), ([], 365), ([366], 365), ([365, 365], 365),
+               ([90, 91, 92], 90)],
+        prompt=(
+            "For each pet the system knows how many days it is since"
+            " its last booster. Write a function"
+            " `count_overdue(days, limit)` that returns how many of"
+            " the numbers in the list are MORE than the limit. A pet"
+            " exactly at the limit is not overdue yet. A counter"
+            " that starts at 0 and goes up by one each time the test"
+            " passes.\n\n"
+            "  count_overdue([400, 365, 30, 500], 365) -> 2\n"
+            "  count_overdue([], 365) -> 0\n\n"
+            "Return: an int."
+        ),
+        solution=("def count_overdue(days, limit):\n"
+                  "    n = 0\n"
+                  "    for d in days:\n"
+                  "        if d > limit:\n"
+                  "            n += 1\n"
+                  "    return n\n"),
+        trap=("def count_overdue(days, limit):\n"
+              "    n = 0\n"
+              "    for d in days:\n"
+              "        if d >= limit:\n"
+              "            n += 1\n"
+              "    return n\n"),
+        note="The counter pattern: start at 0, look at every item,"
+             " add one when it passes. All of the question is in the"
+             " comparison. 'More than' is >, and the trap's >= also"
+             " counts the pet that is exactly 365 days on -- due"
+             " today, not overdue -- so the first list gives 3. It is"
+             " right for every list that has nobody on the line,"
+             " which is why the example to try is the one with a 365"
+             " in it. sum(d > limit for d in days) is the same count"
+             " in one line, because True adds up as 1. In SQL this"
+             " is COUNT(*) with a WHERE.",
+    ),
+    dict(
+        id=3, ledger="P688", concept="PY4 add up only the negatives", tier="1 - Counting and money",
+        title="How much was given back?", kind="function",
+        func="refunds_total",
+        cases=[([5000, -5000, 12000, -1200],), ([4800, 2200],), ([],), ([-300],), ([100, -40, -60, 100],)],
+        prompt=(
+            "Payments are amounts in cents, and a refund is a"
+            " NEGATIVE amount. Write a function"
+            " `refunds_total(payments)` that returns the total"
+            " refunded as a POSITIVE number: add up the negative"
+            " amounts only, and turn the answer round. No refunds, or"
+            " no payments at all, gives 0.\n\n"
+            "  refunds_total([5000, -5000, 12000, -1200]) -> 6200\n"
+            "  refunds_total([4800, 2200]) -> 0\n\n"
+            "Return: an int."
+        ),
+        solution=("def refunds_total(payments):\n"
                   "    total = 0\n"
-                  "    for qty, price in lines:\n"
-                  "        total += qty * price\n"
-                  "    return total\n"),
-        trap=("def bill_total(lines):\n"
-              "    total = 0\n"
-              "    for qty, price in lines:\n"
-              "        total += price\n"
-              "    return total\n"),
-        note="`for qty, price in lines` takes each two-item line"
-             " apart into two names, and the running total grows by"
-             " their product. The multiplying happens inside the"
-             " loop, once per line, before the adding -- which is"
-             " SUM(qty * unit_cents) exactly. The trap adds the"
-             " prices and forgets the quantities. It is right for"
-             " every bill on which each quantity is 1, and most"
-             " lines of most bills are like that, so it passes a"
-             " casual look: [[1, 4800], [1, 2200]] comes to 7000"
-             " either way, and three boxes of tablets are charged as"
-             " one. The clinics' totals came out a tenth short in"
-             " SQL by the same slip.",
+                  "    for p in payments:\n"
+                  "        if p < 0:\n"
+                  "            total += p\n"
+                  "    return -total\n"),
+        trap=("def refunds_total(payments):\n"
+              "    return abs(sum(payments))\n"),
+        note="A running total that only some items are allowed to"
+             " join: the if lets the negatives in, and the minus sign"
+             " at the end turns -6200 into 6200. The trap adds"
+             " EVERYTHING and then removes the sign: the payments and"
+             " refunds net off to 10,800, which is what the till"
+             " kept, not what it gave back. Filtering has to happen"
+             " before the adding; no amount of tidying afterwards can"
+             " separate two things that have already been summed"
+             " together. In SQL it is SUM(CASE WHEN amount_cents < 0"
+             " THEN -amount_cents ELSE 0 END), the same filter"
+             " written inside the sum.",
     ),
     dict(
-        id=5, ledger="P675", concept="PY3 a percentage, guarding the division", tier="1 - Numbers at the surgery",
-        title="What share turned up?", kind="function",
-        func="percent_seen",
-        cases=[(45, 50), (0, 12), (0, 0), (7, 7), (1, 3), (200, 1000)],
+        id=4, ledger="P689", concept="PY4 add up the digits of a text", tier="1 - Counting and money",
+        title="The digits of a chip number, added up", kind="function",
+        func="digit_sum",
+        cases=[("982000123456789",), ("0000",), ("",), ("9",), ("123",), ("505050",)],
         prompt=(
-            "Of the appointments booked on a day, some were attended."
-            " Write a function `percent_seen(attended, booked)` that"
-            " returns the share attended as a whole-number"
-            " percentage, any fraction dropped. On a day with no"
-            " appointments at all, booked is 0 and the answer is 0 --"
-            " dividing by zero is an error, so that case is dealt"
-            " with first. Multiply before you divide, and divide with"
-            " the operator that keeps whole numbers.\n\n"
-            "  percent_seen(45, 50) -> 90\n"
-            "  percent_seen(1, 3) -> 33\n"
-            "  percent_seen(0, 0) -> 0\n\n"
+            "A simple check on a mistyped microchip number is to add"
+            " up its digits. Write a function `digit_sum(code)` that"
+            " takes a text made only of digits and returns the sum of"
+            " them: for '123' that is 1 + 2 + 3. An empty text gives"
+            " 0. A for loop over a string hands over one character at"
+            " a time, and each character is still text until int"
+            " makes it a number.\n\n"
+            "  digit_sum('123') -> 6\n"
+            "  digit_sum('982000123456789') -> 64\n\n"
             "Return: an int."
         ),
-        solution=("def percent_seen(attended, booked):\n"
-                  "    if booked == 0:\n"
-                  "        return 0\n"
-                  "    return attended * 100 // booked\n"),
-        trap=("def percent_seen(attended, booked):\n"
-              "    return attended // booked * 100\n"),
-        note="The guard comes first because Python stops with a"
-             " ZeroDivisionError the moment anything is divided by"
-             " 0. After it, attended * 100 // booked multiplies while"
-             " the numbers are still whole and divides last. The"
-             " trap has two faults. It has no guard, so the empty"
-             " day crashes. And it divides first: 45 // 50 is 0, and"
-             " 0 times 100 is 0, so every day comes out as 0 per"
-             " cent unless everyone turned up, when it is 100. With"
-             " whole-number division the order of the operations"
-             " changes the answer, which never happens in ordinary"
-             " arithmetic. SQL divides integers the same way, which"
-             " is why percentages there are written 100.0 * a / b.",
+        solution=("def digit_sum(code):\n"
+                  "    total = 0\n"
+                  "    for ch in code:\n"
+                  "        total += int(ch)\n"
+                  "    return total\n"),
+        trap=("def digit_sum(code):\n"
+              "    total = \"\"\n"
+              "    for ch in code:\n"
+              "        total += ch\n"
+              "    return total\n"),
+        note="Looping over a string gives its characters one by one,"
+             " and int('7') is the number 7. The total starts as the"
+             " NUMBER 0 and each digit is converted before it is"
+             " added. The trap starts with an empty string and adds"
+             " the characters as they are: for text, + means 'put"
+             " next to', so it rebuilds '123' and returns the string"
+             " it was given. Nothing fails. What + does depends"
+             " entirely on what is either side of it, which is why"
+             " the starting value of a total -- 0 or '' or [] -- is"
+             " a decision, not a formality. int(code) would be the"
+             " whole number 123, a third thing again.",
     ),
-    # ============================================== 2 Words on the record
     dict(
-        id=6, ledger="P676", concept="PY3 right length and all digits", tier="2 - Words on the record",
-        title="Is that a microchip number?", kind="function",
-        func="chip_ok",
-        cases=[("982000123456789",), ("98200012345678",), ("9820001234567890",), ("98200012345678X",),
-               ("",), ("982 00012345678",)],
+        id=5, ledger="P690", concept="PY4 a while loop that counts", tier="1 - Counting and money",
+        title="How many weeks on the diet?", kind="function",
+        func="weeks_to_target",
+        cases=[(5200, 4500, 200), (4500, 4500, 200), (4000, 4500, 100), (4600, 4500, 250), (9000, 8000, 500),
+               (4700, 4500, 200)],
         prompt=(
-            "A microchip number is exactly fifteen digits and nothing"
-            " else. Write a function `chip_ok(code)` that returns"
-            " True when the text is one, and False when it is too"
-            " short, too long, or has anything in it that is not a"
-            " digit -- a letter, a space. len measures a string, a"
-            " string method says whether it is all digits, and `and`"
-            " joins two tests.\n\n"
-            "  chip_ok('982000123456789') -> True\n"
-            "  chip_ok('98200012345678') -> False\n\n"
+            "An overweight cat is put on a diet and loses the same"
+            " number of grams every week. Write a function"
+            " `weeks_to_target(weight, target, loss)` that returns"
+            " how many whole weeks it takes until the weight is AT OR"
+            " BELOW the target. A cat already at or below it needs 0"
+            " weeks. loss is more than 0. A while loop repeats for as"
+            " long as its test is true: take a week's loss off,"
+            " count the week, and test again.\n\n"
+            "  weeks_to_target(5200, 4500, 200) -> 4\n"
+            "  weeks_to_target(4500, 4500, 200) -> 0\n\n"
+            "Return: an int."
+        ),
+        solution=("def weeks_to_target(weight, target, loss):\n"
+                  "    weeks = 0\n"
+                  "    while weight > target:\n"
+                  "        weight -= loss\n"
+                  "        weeks += 1\n"
+                  "    return weeks\n"),
+        trap=("def weeks_to_target(weight, target, loss):\n"
+              "    weeks = 0\n"
+              "    while weight >= target:\n"
+              "        weight -= loss\n"
+              "        weeks += 1\n"
+              "    return weeks\n"),
+        note="A for loop walks through something that already"
+             " exists; a while loop keeps going until something"
+             " becomes true, and nobody knows in advance how many"
+             " turns that takes. The test is 'still above the"
+             " target', checked BEFORE each week, so a cat already"
+             " there does no weeks. The trap goes on while the weight"
+             " is at or above the target and so dieting continues for"
+             " a week after the target has been reached: 1 week for"
+             " the cat that started on it, and 3 where 9,000 to 8,000"
+             " at 500 a week is 2. Every while loop needs something"
+             " inside it that moves towards the exit -- here weight"
+             " -= loss -- or it never stops.",
+    ),
+    # ================================================ 2 Text on the screen
+    dict(
+        id=6, ledger="P691", concept="PY3 empty, or nothing but spaces", tier="2 - Text on the screen",
+        title="Is the note blank?", kind="function",
+        func="is_blank",
+        cases=[("",), ("   ",), ("x",), (" recheck ",), ("\t",), ("0",)],
+        prompt=(
+            "The form will not save a visit with a blank note. Write"
+            " a function `is_blank(note)` that returns True when the"
+            " note is empty OR is made of nothing but spaces and"
+            " tabs, and False when it has any other character in it,"
+            " a single '0' included. strip removes the white space"
+            " from both ends; think about what is left of a note"
+            " that was all white space.\n\n"
+            "  is_blank('   ') -> True\n"
+            "  is_blank(' recheck ') -> False\n\n"
             "Return: a bool."
         ),
-        solution=("def chip_ok(code):\n"
-                  "    return len(code) == 15 and code.isdigit()\n"),
-        trap=("def chip_ok(code):\n"
-              "    return code.isdigit()\n"),
-        note="Two facts have to hold together, so two tests are"
-             " joined with `and`: the length is exactly 15, and every"
-             " character is a digit. isdigit on the whole string"
-             " means ALL of them, which here is what is wanted. The"
-             " trap checks what the characters are and not how many"
-             " there are, so a chip number with a digit missing, or"
-             " one too many, is waved through -- the commonest way a"
-             " number is mistyped. The comparison already produces"
-             " True or False, so the function returns it directly;"
-             " there is no need for an if that says return True,"
-             " else return False.",
+        solution=("def is_blank(note):\n"
+                  "    return note.strip() == \"\"\n"),
+        trap=("def is_blank(note):\n"
+              "    return note == \"\"\n"),
+        note="strip() takes the white space off both ends, and if the"
+             " note was nothing but white space there is no middle,"
+             " so what is left is the empty string. Comparing THAT"
+             " with \"\" covers both kinds of blank. The trap compares"
+             " the note as it was typed, and three spaces are not the"
+             " empty string: a note that looks empty on the screen is"
+             " saved as if it said something. `not note.strip()` does"
+             " the same job, because an empty string counts as false;"
+             " the '0' case is there to show that this is about being"
+             " EMPTY, and the text '0' is not empty. SQL has the same"
+             " trap with '' and NULL and ' '.",
     ),
     dict(
-        id=7, ledger="P677", concept="PY3 the last word of a name", tier="2 - Words on the record",
-        title="Filed under the surname", kind="function",
-        func="surname",
-        cases=[("Joanna Zielinski",), ("Ruth Mary Jessop",), ("  Kofi   Tordoff ",), ("Cher",),
-               ("Ana de la Cruz",)],
+        id=7, ledger="P692", concept="PY3 a line of dashes as long as a title", tier="2 - Text on the screen",
+        title="A title with a line under it", kind="function",
+        func="underline",
+        cases=[("Vaccinations",), ("Riverside Vets",), ("",), ("X",), ("Bills: 2026",)],
         prompt=(
-            "Record cards are filed by surname, which for this"
-            " purpose is simply the LAST word of the name. Write a"
-            " function `surname(name)` that returns it. A name has at"
-            " least one word and may have middle names and stray"
-            " spaces. split with no argument cuts at any run of"
-            " spaces, and a negative index counts from the end.\n\n"
-            "  surname('Joanna Zielinski') -> 'Zielinski'\n"
-            "  surname('Ruth Mary Jessop') -> 'Jessop'\n\n"
+            "Printed reports put a row of dashes under each heading,"
+            " exactly as long as the heading. Write a function"
+            " `underline(title)` that returns the title, a newline"
+            " character, and then one '-' for every character of the"
+            " title. A string can be multiplied by a number, and len"
+            " gives the number.\n\n"
+            "  underline('Bella') -> 'Bella\\n-----'\n"
+            "  underline('X') -> 'X\\n-'\n\n"
             "Return: a string."
         ),
-        solution=("def surname(name):\n"
-                  "    return name.split()[-1]\n"),
-        trap=("def surname(name):\n"
-              "    return name.split(\" \")[1]\n"),
-        note="name.split() gives the words whatever the spacing, and"
-             " [-1] is the last of them however many there are -- one,"
-             " two or four. The trap makes two assumptions. It asks"
-             " for item [1], the SECOND word, which is the surname"
-             " only when there are exactly two: Ruth Mary Jessop is"
-             " filed under Mary, and a single name is an IndexError."
-             " And it splits on one space exactly, so two spaces"
-             " running produce an empty string between them and a"
-             " leading space produces one at the front. Counting"
-             " from the end says what is meant: the last, wherever"
-             " that is.",
+        solution=("def underline(title):\n"
+                  "    return title + \"\\n\" + \"-\" * len(title)\n"),
+        trap=("def underline(title):\n"
+              "    return title + \"\\n\" + \"-\" * 10\n"),
+        note="\"-\" * 5 is '-----': multiplying a string repeats it."
+             " len(title) makes the line exactly as long as the"
+             " heading, whatever the heading is, and \"\\n\" is one"
+             " character, the line break, written as two inside the"
+             " quotes. The trap decides the line is ten dashes and"
+             " looks right for any title about ten letters long. A"
+             " number typed into the code that ought to come from"
+             " the data is the commonest way for a function to work"
+             " on the example and nowhere else. An empty title gives"
+             " an empty line under it: \"-\" * 0 is ''.",
     ),
     dict(
-        id=8, ledger="P678", concept="PY3 capital first letter, rest untouched", tier="2 - Words on the record",
-        title="A note that starts with a capital", kind="function",
-        func="sentence_case",
-        cases=[("given by Dr Evans",), ("Recheck in May",), ("",), ("x",), ("no change since March",),
-               ("iV fluids",)],
+        id=8, ledger="P693", concept="PY4 keep only the digits", tier="2 - Text on the screen",
+        title="A phone number, digits only", kind="function",
+        func="digits_only",
+        cases=[("01756 123-456",), ("(01423) 55 66 77",), ("",), ("no number",), ("+44 1756 123456",),
+               ("07700900123",)],
         prompt=(
-            "Clinical notes should start with a capital letter. Write"
-            " a function `sentence_case(note)` that returns the note"
-            " with its first character made a capital and every other"
-            " character left EXACTLY as it was -- names and"
-            " abbreviations inside the note keep their own capitals."
-            " An empty note is returned empty. note[0] is the first"
-            " character and note[1:] is the rest.\n\n"
-            "  sentence_case('given by Dr Evans') -> 'Given by Dr Evans'\n"
-            "  sentence_case('') -> ''\n\n"
+            "Owners type their phone numbers with spaces, hyphens,"
+            " brackets and plus signs. Write a function"
+            " `digits_only(phone)` that returns a string holding only"
+            " the digits, in their original order, and '' if there"
+            " are none. Build the answer one character at a time,"
+            " keeping a character only if it is a digit.\n\n"
+            "  digits_only('01756 123-456') -> '01756123456'\n"
+            "  digits_only('(01423) 55 66 77') -> '01423556677'\n\n"
             "Return: a string."
         ),
-        solution=("def sentence_case(note):\n"
-                  "    if not note:\n"
-                  "        return note\n"
-                  "    return note[0].upper() + note[1:]\n"),
-        trap=("def sentence_case(note):\n"
-              "    return note.capitalize()\n"),
-        note="The note is cut in two: the first character, made a"
-             " capital, and the rest, glued back unchanged. The guard"
-             " is for the empty note, where note[0] does not exist."
-             " The trap uses capitalize, which sounds like exactly"
-             " the right method and does one thing more than its name"
-             " suggests: it also turns every OTHER letter into lower"
-             " case. 'Given by dr evans', 'No change since march',"
-             " 'Iv fluids'. A method that nearly does the job is"
-             " worth trying on a value with something to lose --"
-             " here, a capital in the middle. title() is worse"
-             " still: it capitalises every word.",
+        solution=("def digits_only(phone):\n"
+                  "    out = \"\"\n"
+                  "    for ch in phone:\n"
+                  "        if ch.isdigit():\n"
+                  "            out += ch\n"
+                  "    return out\n"),
+        trap=("def digits_only(phone):\n"
+              "    return phone.replace(\" \", \"\").replace(\"-\", \"\")\n"),
+        note="The loop says what to KEEP: a character joins the"
+             " answer only if isdigit says yes, so anything else is"
+             " dropped without having to be named. The trap says what"
+             " to REMOVE, spaces and hyphens, and is right until an"
+             " owner types something nobody thought of: the brackets"
+             " in '(01423)' and the plus in '+44' sail through. A"
+             " list of things to throw away is never finished; a"
+             " rule for what to keep is. The answer stays a string"
+             " on purpose -- as a number, 01756 would lose the zero"
+             " it starts with. \"\".join(ch for ch in phone if"
+             " ch.isdigit()) is the loop on one line.",
     ),
     dict(
-        id=9, ledger="P679", concept="PY3 a or an, by the first letter", tier="2 - Words on the record",
-        title="A dog, an iguana", kind="function",
-        func="with_article",
-        cases=[("dog",), ("iguana",), ("Owl",), ("rabbit",), ("African grey",), ("eel",), ("Umbrella cockatoo",)],
+        id=9, ledger="P694", concept="PY3 does the text start with a title", tier="2 - Text on the screen",
+        title="Is that one of the vets?", kind="function",
+        func="is_doctor",
+        cases=[("Dr Priya Chandra",), ("dr. owen driscoll",), ("Andrew Farrow",), ("Mr Drummond",),
+               ("DR Evans",), ("",), ("Drew Nowak",)],
         prompt=(
-            "A letter reads 'we saw your dog today' or 'we saw your"
-            " iguana'; a reminder says 'a dog' or 'an iguana'. Write"
-            " a function `with_article(animal)` that returns the"
-            " animal's name with 'an' in front if it begins with a"
-            " vowel -- a, e, i, o or u, capital or small -- and 'a'"
-            " otherwise, a space between. The name itself is returned"
-            " as it was given. `in` tests whether a character is one"
-            " of the characters in a string.\n\n"
-            "  with_article('dog') -> 'a dog'\n"
-            "  with_article('iguana') -> 'an iguana'\n"
-            "  with_article('Owl') -> 'an Owl'\n\n"
+            "Staff names are typed with a title. Write a function"
+            " `is_doctor(name)` that returns True when the name"
+            " BEGINS with 'Dr' followed by a space or by a full stop"
+            " -- in capitals or not -- and False otherwise. 'Andrew'"
+            " has the letters d-r inside it, and 'Drew' begins with"
+            " them, and neither is a doctor. A string's startswith"
+            " method tests the beginning, and it accepts a tuple of"
+            " several beginnings to try.\n\n"
+            "  is_doctor('Dr Priya Chandra') -> True\n"
+            "  is_doctor('Andrew Farrow') -> False\n\n"
+            "Return: a bool."
+        ),
+        solution=("def is_doctor(name):\n"
+                  "    return name.lower().startswith((\"dr \", \"dr.\"))\n"),
+        trap=("def is_doctor(name):\n"
+              "    return \"dr\" in name.lower()\n"),
+        note="startswith looks only at the beginning, and given a"
+             " tuple it is true if the text begins with ANY of them."
+             " The third character does the real work: 'dr ' and"
+             " 'dr.' are titles, while 'Drew' begins with d-r and"
+             " carries on as a name. Lower-casing first lets 'DR' and"
+             " 'dr.' through. The trap asks whether d-r appears"
+             " anywhere at all, and finds a doctor in Andrew, in Mr"
+             " Drummond and in Drew. `in` on text means 'somewhere"
+             " inside', which is almost never the question when the"
+             " thing wanted has a place -- the start, the end, a"
+             " whole word. In SQL it is LIKE 'dr %' against LIKE"
+             " '%dr%'.",
+    ),
+    dict(
+        id=10, ledger="P695", concept="PY3 rearrange the parts of a date", tier="2 - Text on the screen",
+        title="A date the way letters write it", kind="function",
+        func="uk_date",
+        cases=[("2026-09-30",), ("2025-01-07",), ("2026-12-25",), ("2024-02-29",)],
+        prompt=(
+            "The database writes dates as year, month, day with"
+            " hyphens; letters to owners write day, month, year with"
+            " slashes. Write a function `uk_date(iso)` that turns"
+            " 'YYYY-MM-DD' into 'DD/MM/YYYY'. The digits stay exactly"
+            " as they are, leading zeros and all; only the order of"
+            " the three parts and the separator change. split cuts"
+            " the text into its parts.\n\n"
+            "  uk_date('2026-09-30') -> '30/09/2026'\n"
+            "  uk_date('2025-01-07') -> '07/01/2025'\n\n"
             "Return: a string."
         ),
-        solution=("def with_article(animal):\n"
-                  "    if animal[0].lower() in \"aeiou\":\n"
-                  "        return \"an \" + animal\n"
-                  "    return \"a \" + animal\n"),
-        trap=("def with_article(animal):\n"
-              "    if animal[0] in \"aeiou\":\n"
-              "        return \"an \" + animal\n"
-              "    return \"a \" + animal\n"),
-        note="animal[0] is the first letter, and `in \"aeiou\"` asks"
-             " whether it is any of those five -- one test in place"
-             " of five joined by or. The letter is lower-cased for"
-             " the TEST only; the name goes back as it came. The"
-             " trap skips the lower-casing, and a capital O is not"
-             " in a string of small letters: 'a Owl', 'a African"
-             " grey'. It passes every example typed in lower case,"
-             " which is how most people would test it. When text is"
-             " compared, decide first whether capitals matter, and"
-             " if they do not, fold both sides the same way.",
+        solution=("def uk_date(iso):\n"
+                  "    year, month, day = iso.split(\"-\")\n"
+                  "    return day + \"/\" + month + \"/\" + year\n"),
+        trap=("def uk_date(iso):\n"
+              "    return iso[::-1].replace(\"-\", \"/\")\n"),
+        note="split(\"-\") gives three pieces of text and the"
+             " assignment unpacks them into three names; they are put"
+             " back in the other order with slashes between. Nothing"
+             " is converted to a number, so '07' keeps its zero. The"
+             " trap reverses the whole string, which does put the"
+             " parts in the right order -- and reverses the"
+             " characters inside each part too: '03/90/6202'. To"
+             " reverse the PARTS, the text has to be cut into parts"
+             " first; \"/\".join(reversed(iso.split(\"-\"))) is that"
+             " idea done properly. The database's own order has one"
+             " great merit: as text it sorts by date, which"
+             " '30/09/2026' does not.",
     ),
+    # ================================================== 3 Lists and rows
     dict(
-        id=10, ledger="P680", concept="PY3 the text between two markers", tier="2 - Words on the record",
-        title="The warning in square brackets", kind="function",
-        func="in_brackets",
-        cases=[("Bella [nervous] bites when cornered",), ("no warnings",), ("[fasting] from midnight",),
-               ("ends with [muzzle]",), ("empty [] pair",)],
+        id=11, ledger="P696", concept="PY4 sort items into two lists", tier="3 - Lists and rows",
+        title="Seen this year, and not", kind="function",
+        func="seen_and_not",
+        cases=[(["Bella", "Milo", "Pip", "Rex"], ["Pip", "Bella"]), (["Bella"], []), ([], ["Pip"]),
+               (["Luna", "Coco"], ["Luna", "Coco"]), (["Fern", "Olive", "Fern"], ["Fern"])],
         prompt=(
-            "Reception puts a warning in square brackets somewhere in"
-            " a pet's note. Write a function `in_brackets(note)` that"
-            " returns the text between the first '[' and the ']'"
-            " after it, without the brackets themselves, or '' if the"
-            " note has no '['. A note never has one bracket without"
-            " the other. find gives the position of a character, or"
-            " -1 if it is not there, and a slice takes what lies"
-            " between two positions.\n\n"
-            "  in_brackets('Bella [nervous] bites when cornered') -> 'nervous'\n"
-            "  in_brackets('no warnings') -> ''\n\n"
-            "Return: a string."
+            "Reception has a list of every pet's name and a list of"
+            " the names seen this year. Write a function"
+            " `seen_and_not(pets, seen)` that returns a list of TWO"
+            " lists: first the pets that are in seen, then the pets"
+            " that are not, each in the order they had in pets. Two"
+            " empty lists to start with, and every pet is appended"
+            " to exactly one of them.\n\n"
+            "  seen_and_not(['Bella', 'Milo', 'Pip', 'Rex'], ['Pip', 'Bella']) -> [['Bella', 'Pip'], ['Milo', 'Rex']]\n"
+            "  seen_and_not(['Bella'], []) -> [[], ['Bella']]\n\n"
+            "Return: a list of two lists of strings."
         ),
-        solution=("def in_brackets(note):\n"
-                  "    start = note.find(\"[\")\n"
-                  "    if start == -1:\n"
-                  "        return \"\"\n"
-                  "    end = note.find(\"]\", start)\n"
-                  "    return note[start + 1:end]\n"),
-        trap=("def in_brackets(note):\n"
-              "    start = note.find(\"[\")\n"
-              "    end = note.find(\"]\")\n"
-              "    return note[start:end]\n"),
-        note="find(\"[\") is where the opening bracket sits; the text"
-             " wanted begins one place after it, so the slice starts"
-             " at start + 1, and it stops at the closing bracket,"
-             " which a slice leaves out anyway. The trap has two"
-             " slips. It slices from start, so the '[' comes too:"
-             " '[nervous'. And it has no guard: when there are no"
-             " brackets both finds return -1, and note[-1:-1] is"
-             " empty by luck -- but had only the first slip been"
-             " mended, note[0:-1] would return nearly the whole note."
-             " A -1 from find is a real number as far as a slice is"
-             " concerned, so it has to be caught before it is used"
-             " as a position.",
-    ),
-    # ================================================ 3 Lists in the diary
-    dict(
-        id=11, ledger="P681", concept="PY3 max with a key", tier="3 - Lists in the diary",
-        title="The longest name on the list", kind="function",
-        func="longest_name",
-        cases=[(["Pip", "Bramble", "Rex"],), (["Milo", "Luna", "Coco"],), ([],), (["Ziggy"],),
-               (["Zola", "Winston", "Biscuit", "Al"],)],
-        prompt=(
-            "The label printer needs to know the longest name it will"
-            " meet. Write a function `longest_name(names)` that"
-            " returns the name with the most characters; the first of"
-            " them if several are equally long; and '' for an empty"
-            " list. max finds the largest item, and it can be told"
-            " what 'largest' means by handing it a function as"
-            " key.\n\n"
-            "  longest_name(['Pip', 'Bramble', 'Rex']) -> 'Bramble'\n"
-            "  longest_name(['Milo', 'Luna', 'Coco']) -> 'Milo'\n\n"
-            "Return: a string."
-        ),
-        solution=("def longest_name(names):\n"
-                  "    if not names:\n"
-                  "        return \"\"\n"
-                  "    return max(names, key=len)\n"),
-        trap=("def longest_name(names):\n"
-              "    if not names:\n"
-              "        return \"\"\n"
-              "    return max(names)\n"),
-        note="max(names, key=len) measures every name with len and"
-             " returns the NAME whose measurement is greatest -- not"
-             " the length -- and on a tie it keeps the first one it"
-             " met. key=len hands over the function itself, with no"
-             " brackets. Without a key, the trap, max compares the"
-             " strings as text, and the largest text is the one that"
-             " comes last in the alphabet: 'Rex' beats 'Bramble',"
-             " 'Zola' beats 'Winston'. It answers a question nobody"
-             " asked without complaint. max of an empty list is an"
-             " error, hence the guard. sorted takes a key in the"
-             " same way, and ORDER BY length(name) is the SQL for"
-             " it.",
+        solution=("def seen_and_not(pets, seen):\n"
+                  "    yes = []\n"
+                  "    no = []\n"
+                  "    for pet in pets:\n"
+                  "        if pet in seen:\n"
+                  "            yes.append(pet)\n"
+                  "        else:\n"
+                  "            no.append(pet)\n"
+                  "    return [yes, no]\n"),
+        trap=("def seen_and_not(pets, seen):\n"
+              "    no = []\n"
+              "    for pet in pets:\n"
+              "        if pet not in seen:\n"
+              "            no.append(pet)\n"
+              "    return [seen, no]\n"),
+        note="One pass, two piles: the if sends each pet to one list"
+             " and the else sends it to the other, so nobody is in"
+             " both and nobody is left out. The order within each"
+             " pile is the order of pets, because that is the list"
+             " being walked. The trap builds only the 'not' pile and"
+             " hands back the seen list it was given as the other"
+             " half. That list is in ITS OWN order -- Pip before"
+             " Bella -- and may hold names that are not pets here at"
+             " all. A list that happens to contain the right things"
+             " is not the list that was asked for. The pair is"
+             " returned as a list because that is what the question"
+             " says; a tuple would not match.",
     ),
     dict(
-        id=12, ledger="P682", concept="PY4 unpack pairs and add the differences", tier="3 - Lists in the diary",
-        title="Minutes booked in a morning", kind="function",
-        func="minutes_booked",
-        cases=[([[540, 560], [570, 600], [600, 645]],), ([],), ([[840, 960]],), ([[540, 555], [555, 570]],),
-               ([[600, 620], [700, 730], [900, 915], [915, 960]],)],
+        id=12, ledger="P697", concept="PY3 move one item to the front", tier="3 - Lists and rows",
+        title="An emergency goes to the front", kind="function",
+        func="to_front",
+        cases=[(["Bella", "Milo", "Pip"], "Pip"), (["Bella", "Milo", "Pip"], "Bella"),
+               (["Bella", "Milo"], "Rex"), ([], "Rex"), (["Luna", "Coco", "Fern", "Olive"], "Coco")],
         prompt=(
-            "A vet's appointments are a list of pairs, each the start"
-            " and the end of one appointment in minutes since"
-            " midnight. Write a function `minutes_booked(appts)` that"
-            " returns the total number of minutes booked: for each"
-            " appointment its end less its start, all added together."
-            " No appointments, no minutes. Unpack each pair into two"
-            " names in the for.\n\n"
-            "  minutes_booked([[540, 560], [570, 600], [600, 645]]) -> 95\n"
-            "  minutes_booked([]) -> 0\n\n"
-            "Return: an int."
-        ),
-        solution=("def minutes_booked(appts):\n"
-                  "    total = 0\n"
-                  "    for start, end in appts:\n"
-                  "        total += end - start\n"
-                  "    return total\n"),
-        trap=("def minutes_booked(appts):\n"
-              "    if not appts:\n"
-              "        return 0\n"
-              "    return appts[-1][1] - appts[0][0]\n"),
-        note="Each pair is unpacked into start and end, and the"
-             " length of that one appointment joins the total. The"
-             " trap takes a short cut: the end of the last"
-             " appointment less the start of the first. That is how"
-             " long the vet was AT WORK, gaps included -- 105"
-             " minutes for the first morning, where 95 were booked."
-             " It is right only when every appointment follows"
-             " straight on from the one before. Time between the"
-             " first and the last is a span; time booked is a sum."
-             " SQL made the same distinction: the length of each"
-             " visit was worked out per row and then added, never"
-             " taken from the ends of the day.",
-    ),
-    dict(
-        id=13, ledger="P683", concept="PY3 enumerate from one", tier="3 - Lists in the diary",
-        title="The waiting list, numbered", kind="function",
-        func="numbered",
-        cases=[(["Bella", "Milo"],), ([],), (["Pip"],), (["Rex", "Luna", "Coco", "Fern"],)],
-        prompt=(
-            "The waiting-room screen shows the queue with a number in"
-            " front of each name. Write a function `numbered(names)`"
-            " that returns a list of lines: the position counted from"
-            " 1, a full stop, a space, and the name. enumerate hands"
-            " over a counter with each item, and can be told where to"
-            " start counting.\n\n"
-            "  numbered(['Bella', 'Milo']) -> ['1. Bella', '2. Milo']\n"
-            "  numbered([]) -> []\n\n"
+            "The waiting list is in order of arrival. Write a"
+            " function `to_front(queue, name)` that returns a NEW"
+            " list in which that name comes first and everyone else"
+            " follows in their original order. If the name is not in"
+            " the queue, the new list is simply a copy of the queue:"
+            " nobody is added. Names in the queue are all"
+            " different.\n\n"
+            "  to_front(['Bella', 'Milo', 'Pip'], 'Pip') -> ['Pip', 'Bella', 'Milo']\n"
+            "  to_front(['Bella', 'Milo'], 'Rex') -> ['Bella', 'Milo']\n\n"
             "Return: a list of strings."
         ),
-        solution=("def numbered(names):\n"
-                  "    out = []\n"
-                  "    for i, name in enumerate(names, start=1):\n"
-                  "        out.append(f\"{i}. {name}\")\n"
-                  "    return out\n"),
-        trap=("def numbered(names):\n"
-              "    out = []\n"
-              "    for i, name in enumerate(names):\n"
-              "        out.append(f\"{i}. {name}\")\n"
-              "    return out\n"),
-        note="enumerate(names, start=1) gives pairs -- (1, 'Bella'),"
-             " (2, 'Milo') -- and the for unpacks each into a number"
-             " and a name, so there is no counter to keep and no"
-             " names[i] to look up. Left to itself, the trap,"
-             " enumerate counts from 0 as positions do, and the"
-             " screen tells the first owner in the queue that they"
-             " are number 0. Python counts from 0 and people from 1;"
-             " every time a position is shown to a person the 1 has"
-             " to be put back, and start=1 is the tidiest place to"
-             " do it. range(len(names)) with names[i] works too, and"
-             " is the longer way round.",
+        solution=("def to_front(queue, name):\n"
+                  "    if name not in queue:\n"
+                  "        return list(queue)\n"
+                  "    rest = []\n"
+                  "    for q in queue:\n"
+                  "        if q != name:\n"
+                  "            rest.append(q)\n"
+                  "    return [name] + rest\n"),
+        trap=("def to_front(queue, name):\n"
+              "    rest = []\n"
+              "    for q in queue:\n"
+              "        if q != name:\n"
+              "            rest.append(q)\n"
+              "    return [name] + rest\n"),
+        note="The answer is two lists joined with +: a list holding"
+             " just the name, and everyone who is not that name."
+             " [name] has square brackets because + joins a list to"
+             " a list, not a string to a list. The guard comes first,"
+             " and it is the whole difference: the trap skips it, and"
+             " when Rex is not waiting it puts Rex at the head of the"
+             " queue anyway -- a patient who is not in the building."
+             " 'Move X' quietly assumes X is there; decide what"
+             " happens when it is not before writing the rest."
+             " list(queue) hands back a copy, so the caller can"
+             " change the result without changing the original.",
     ),
     dict(
-        id=14, ledger="P684", concept="PY3 going round a list with %", tier="3 - Lists in the diary",
-        title="The vets take turns", kind="function",
-        func="take_turns",
-        cases=[(["Priya", "Owen", "Lucy"], 5), (["Priya", "Owen"], 4), (["Ruth"], 3), (["Priya", "Owen", "Lucy"], 0),
-               (["Priya", "Owen", "Lucy"], 2)],
+        id=13, ledger="P698", concept="PY4 a total for each inner list", tier="3 - Lists and rows",
+        title="Each day's takings", kind="function",
+        func="daily_totals",
+        cases=[([[4800, 1200], [3600], [9500, 2200, 800]],), ([],), ([[100]],), ([[5000, -5000], [], [250, 250]],),
+               ([[1, 2, 3], [4, 5, 6]],)],
         prompt=(
-            "Walk-in patients are shared out in turn: the first to"
-            " the first vet, the second to the second, and after the"
-            " last vet it goes back to the first. Write a function"
-            " `take_turns(vets, n)` that returns a list of n names:"
-            " which vet takes each of n patients. There is always at"
-            " least one vet. The remainder operator % brings a"
-            " counter back to 0 when it reaches the length of the"
-            " list.\n\n"
-            "  take_turns(['Priya', 'Owen', 'Lucy'], 5) -> ['Priya', 'Owen', 'Lucy', 'Priya', 'Owen']\n"
-            "  take_turns(['Ruth'], 3) -> ['Ruth', 'Ruth', 'Ruth']\n\n"
+            "The week's payments are a list of days, and each day is"
+            " a list of amounts in cents. Write a function"
+            " `daily_totals(days)` that returns a list with ONE total"
+            " for each day, in order. A day with no payments totals"
+            " 0. The outer loop takes one day at a time, and sum adds"
+            " up a list of numbers.\n\n"
+            "  daily_totals([[4800, 1200], [3600], [9500, 2200, 800]]) -> [6000, 3600, 12500]\n"
+            "  daily_totals([]) -> []\n\n"
+            "Return: a list of ints."
+        ),
+        solution=("def daily_totals(days):\n"
+                  "    out = []\n"
+                  "    for day in days:\n"
+                  "        out.append(sum(day))\n"
+                  "    return out\n"),
+        trap=("def daily_totals(days):\n"
+              "    total = 0\n"
+              "    for day in days:\n"
+              "        total += sum(day)\n"
+              "    return total\n"),
+        note="The loop variable `day` is itself a list, and sum(day)"
+             " boils it down to one number, which is appended; three"
+             " days in, three totals out. sum of an empty list is 0,"
+             " so the quiet day needs no special case. The trap adds"
+             " every day into one running total and returns the"
+             " week's takings, a single number where a list was"
+             " asked for: the right money in the wrong shape. Whether"
+             " the answer has one value per GROUP or one value"
+             " altogether is the difference between GROUP BY day and"
+             " no GROUP BY at all. [sum(day) for day in days] is the"
+             " loop on one line.",
+    ),
+    dict(
+        id=14, ledger="P699", concept="PY3 every other item, by a slice step", tier="3 - Lists and rows",
+        title="Every other Saturday", kind="function",
+        func="every_other",
+        cases=[(["3 Oct", "10 Oct", "17 Oct", "24 Oct", "31 Oct"],), (["3 Oct", "10 Oct"],), ([],), (["3 Oct"],),
+               (["a", "b", "c", "d", "e", "f"],)],
+        prompt=(
+            "A vet works alternate Saturdays, starting with the first"
+            " on the list. Write a function `every_other(days)` that"
+            " returns a new list of the first, third, fifth ... items"
+            " of the list. A slice has a third part after a second"
+            " colon, the step, which says how far to jump each"
+            " time.\n\n"
+            "  every_other(['3 Oct', '10 Oct', '17 Oct', '24 Oct', '31 Oct']) -> ['3 Oct', '17 Oct', '31 Oct']\n"
+            "  every_other(['3 Oct']) -> ['3 Oct']\n\n"
             "Return: a list of strings."
         ),
-        solution=("def take_turns(vets, n):\n"
-                  "    out = []\n"
-                  "    for i in range(n):\n"
-                  "        out.append(vets[i % len(vets)])\n"
-                  "    return out\n"),
-        trap=("def take_turns(vets, n):\n"
-              "    return vets[:n]\n"),
-        note="i runs 0, 1, 2, 3, 4 and i % 3 runs 0, 1, 2, 0, 1: the"
-             " remainder after dividing by the length can never"
-             " reach the length, so vets[i % len(vets)] is always a"
-             " real position and it comes round again by itself. The"
-             " trap takes the first n vets, which is the same thing"
-             " for as long as there are more vets than patients, and"
-             " then simply runs out: five patients, three names."
-             " Asking a slice for more than there is gives no error,"
-             " only a short list. Anything that repeats in a fixed"
-             " cycle -- days of the week, a rota, alternate rows --"
-             " is a counter and a %.",
+        solution=("def every_other(days):\n"
+                  "    return days[::2]\n"),
+        trap=("def every_other(days):\n"
+              "    return days[1::2]\n"),
+        note="A slice is start, stop and step. Leave the first two"
+             " empty and days[::2] runs from the beginning to the end"
+             " in jumps of two: positions 0, 2, 4. The 'first, third,"
+             " fifth' of everyday speech are positions 0, 2 and 4,"
+             " because positions count from 0 -- and the trap, which"
+             " starts at 1 because the first item 'is number one',"
+             " returns the second, fourth and sixth: the Saturdays"
+             " the vet has OFF. With one date on the list it returns"
+             " nothing at all. days[::-1], the same idea with a"
+             " negative step, is the list backwards, which is what"
+             " reversed the characters in the date question.",
     ),
     dict(
-        id=15, ledger="P685", concept="PY4 the latest match in a list of rows", tier="3 - Lists in the diary",
-        title="When was that pet last in?", kind="function",
-        func="last_visit",
-        cases=[([["Bella", "2026-03-02"], ["Milo", "2026-03-09"], ["Bella", "2026-06-15"]], "Bella"),
-               ([["Bella", "2026-03-02"], ["Milo", "2026-03-09"], ["Bella", "2026-06-15"]], "Milo"),
-               ([["Bella", "2026-03-02"]], "Rex"), ([], "Bella"),
-               ([["Pip", "2025-11-30"], ["Pip", "2026-01-04"], ["Pip", "2026-08-21"], ["Fern", "2026-09-01"]], "Pip")],
+        id=15, ledger="P700", concept="PY4 the row with the smallest value", tier="3 - Lists and rows",
+        title="Which is the youngest?", kind="function",
+        func="youngest",
+        cases=[([["Rex", 9], ["Pip", 2], ["Bella", 5]],), ([["Coco", 4], ["Alfie", 4], ["Ziggy", 7]],), ([],),
+               ([["Olive", 11]],), ([["Milo", 3], ["Luna", 1], ["Fern", 1], ["Ace", 6]],)],
         prompt=(
-            "The visit log is a list of rows in date order, each a"
-            " pet's name and a date as text. Write a function"
-            " `last_visit(log, pet)` that returns the date of that"
-            " pet's most recent visit, or None if the pet is not in"
-            " the log. The log is in order, so the most recent visit"
-            " is the LAST row with that name. Unpack each row into a"
-            " name and a date.\n\n"
-            "  last_visit([['Bella', '2026-03-02'], ['Milo', '2026-03-09'], ['Bella', '2026-06-15']], 'Bella') -> '2026-06-15'\n"
-            "  last_visit([['Bella', '2026-03-02']], 'Rex') -> None\n\n"
+            "A list of rows holds each pet's name and its age in"
+            " years. Write a function `youngest(pets)` that returns"
+            " the NAME of the pet with the smallest age; the first of"
+            " them in the list if several are equally young; and None"
+            " for an empty list. Keep the best row found so far and"
+            " replace it only when a row with a strictly smaller age"
+            " turns up.\n\n"
+            "  youngest([['Rex', 9], ['Pip', 2], ['Bella', 5]]) -> 'Pip'\n"
+            "  youngest([['Coco', 4], ['Alfie', 4], ['Ziggy', 7]]) -> 'Coco'\n\n"
             "Return: a string, or None."
         ),
-        solution=("def last_visit(log, pet):\n"
-                  "    found = None\n"
-                  "    for name, day in log:\n"
-                  "        if name == pet:\n"
-                  "            found = day\n"
-                  "    return found\n"),
-        trap=("def last_visit(log, pet):\n"
-              "    for name, day in log:\n"
-              "        if name == pet:\n"
-              "            return day\n"
-              "    return None\n"),
-        note="This is the last weight on record with a condition"
-             " added: every row for the pet overwrites `found`, so"
-             " what is left at the end is the last such row, and"
-             " None if there was never one. The trap returns at the"
-             " first row that matches, the pattern that was right"
-             " for the first charge over the limit, and here it"
-             " gives the pet's EARLIEST visit, 2 March where the"
-             " answer is 15 June. It is right for any pet that has"
-             " been in once. First or last decides whether the loop"
-             " stops or runs on; in SQL the same choice is MIN or"
-             " MAX of the date.",
+        solution=("def youngest(pets):\n"
+                  "    best = None\n"
+                  "    for row in pets:\n"
+                  "        if best is None or row[1] < best[1]:\n"
+                  "            best = row\n"
+                  "    if best is None:\n"
+                  "        return None\n"
+                  "    return best[0]\n"),
+        trap=("def youngest(pets):\n"
+              "    if not pets:\n"
+              "        return None\n"
+              "    return min(pets)[0]\n"),
+        note="`best` holds a whole ROW, so that at the end the name"
+             " can be read off the row that won; the comparison looks"
+             " at row[1], the age. Strictly smaller, <, means a later"
+             " pet of the same age does not replace an earlier one."
+             " The trap asks min for the smallest row, and rows are"
+             " compared item by item from the left: the NAME decides,"
+             " and the age is consulted only when two names are the"
+             " same. It returns Bella, first in the alphabet, where"
+             " Pip is two years old. min(pets, key=lambda row:"
+             " row[1])[0] tells min to compare the ages and is the"
+             " short way. In SQL this is ORDER BY age LIMIT 1 -- and"
+             " there too a tie needs a second rule.",
     ),
 ]
 

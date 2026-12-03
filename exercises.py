@@ -1,39 +1,38 @@
 """Practice exercises: fifteen questions on the veterinary-clinics schema.
 
-The first set on a new schema (SEED 1416): six clinics, their vets, the
-owners and their pets, the appointments in each vet's diary, the
+The second set on the vet schema (SEED 1416): six clinics, their vets,
+the owners and their pets, the appointments in each vet's diary, the
 treatments billed at a visit and the payments made against it. Nine
 questions read and six change the data, the last three of them
-procedures. About half go back to what the hotel sets found hard, on
-tables that have to be learnt afresh: a table joined to itself, two
-ranges that overlap -- now times of day -- a test on a whole group in
-HAVING, a DELETE aimed at the table the rows are in, and every
-condition a task states carried into the statement, down to the exact
-value. The rest introduce the new tables with other tools. The prompts
-name the tool but do not write the statement. Clinics and their vets --
-who reports to whom by a self-join that keeps the partners, everyone
-under one partner by a recursive CTE, vets double-booked by a self-join
-with an overlap test. Owners and pets -- owners none of whose pets has
-ever been seen by NOT EXISTS, big mixed households by two tests in
-HAVING, a puppy's weight from visit to visit by LAG. Money and time --
-what each clinic billed by a sum of quantity times price along a chain
-of four tables, bills not fully paid by two sums made separately and an
-outer join, the length of a visit by subtracting timestamps as seconds.
+procedures. Ten of the fifteen use a tool these tables have not met;
+five bring back what the first set needed hints on -- the order of the
+columns in an INSERT ... SELECT, closing both ends of a range of
+timestamps, the overlap of two ranges, a total tested in HAVING -- in a
+different task. The prompts name the tool but do not write the
+statement. Clinics and their vets -- the two busiest vets at each
+clinic by RANK over a partition, vets with no visit in a month by an
+outer join that finds nothing, the appointments a power cut interrupted
+by the overlap test. Owners and pets -- chipped and insured by species
+with COUNT(column) and a percentage, an owner's pets on one line by
+GROUP_CONCAT, dogs by age band with CASE. Money and time -- one week
+day by day with both ends of the range closed, a clinic's billing as it
+mounts up by a running total, owners who spent the most by a sum in
+HAVING.
 
 Changing rows, three single statements:
 
-  * a DELETE from treatments, chosen by facts three tables away
-  * an UPDATE of two columns, with an exact timestamp
-  * an INSERT ... SELECT with a CASE, for one month of timestamps
+  * an UPDATE that swaps two values with CASE
+  * an upsert: INSERT ... ON CONFLICT ... DO UPDATE
+  * an INSERT ... SELECT of seven columns, with timestamps moved on
 
 Procedures, three scripts of several steps. SQLite has no CREATE
-PROCEDURE; what it has is a view, which is a query stored under a name,
-a trigger body, which is stored and runs when called, and a transaction,
+PROCEDURE; what it has is a trigger body, which is stored and runs when
+called, a script whose steps depend on each other, and a transaction,
 whose steps stand or fall together:
 
-  * a view of every bill, then an INSERT that reads the view
-  * a BEFORE INSERT trigger that refuses a double booking
-  * an owner removed from five tables, children first, in a transaction
+  * an AFTER UPDATE trigger that refunds a cancelled appointment
+  * a column added, filled, and kept right by an AFTER INSERT trigger
+  * a sick vet's day: appointments moved, then the rest cancelled
 
 Each writable question runs in a private in-memory copy of the database,
 so nothing you write can reach the real file. The copy persists across
@@ -47,739 +46,759 @@ question itself runs AFTER your script.
 
 import sqlite3
 
-_MINS = "(strftime('%s', ends_at) - strftime('%s', starts_at)) / 60"
-_NEW = ("INSERT INTO appointments (pet_id, vet_id, booked_at, starts_at, ends_at, reason, status, cancelled_at)"
-        " VALUES (1, ")
+_AGE = "(julianday('2026-09-30') - julianday(born_on)) / 365.25"
+_BILL = ("FROM treatments t JOIN appointments a ON a.appt_id = t.appt_id"
+         " JOIN pets p ON p.pet_id = a.pet_id JOIN owners o ON o.owner_id = p.owner_id"
+         " WHERE a.starts_at >= '2026-01-01'")
+_APPT = "INSERT INTO appointments (pet_id, vet_id, booked_at, starts_at, ends_at, reason, status) VALUES ("
+_CANCEL = "UPDATE appointments SET status = 'cancelled', cancelled_at = "
 
 EXERCISES = [
     # ====================================== 1 Clinics and their vets
     dict(
-        id=1, ledger="Q1402", concept="BOSS", tier="1 - Clinics and their vets",
-        title="Who answers to whom",
+        id=1, ledger="Q1417", concept="TOPTWO", tier="1 - Clinics and their vets",
+        title="The two busiest vets at each clinic",
         prompt=(
-            "Every vet but a partner reports to another vet: the"
-            " reports_to column of vets holds that vet's vet_id, and"
-            " is NULL for a partner. List all 25 vets with their"
-            " grade and the NAME of the vet they report to. The name"
-            " is in the same table, so vets is joined to itself under"
-            " two aliases, one playing the vet and one the boss. A"
-            " partner has nobody above them and must still be in the"
-            " list, with NULL for the boss: which kind of join keeps"
-            " a row that finds no match?\n\n"
-            "Return: vet, grade, boss -- two names and a grade"
+            "Count each vet's attended appointments that started in"
+            " 2026 (status 'attended', starts_at from 2026-01-01)."
+            " Then, clinic by clinic, keep the two vets with the most,"
+            " with their place: 1 for the busiest at that clinic, 2"
+            " for the next. A ranking window function, laid over the"
+            " grouped query, numbers the vets in order of their"
+            " counts, and PARTITION BY makes the numbering start"
+            " again for each clinic. A window's result cannot be"
+            " tested where it is made, so the test on the place goes"
+            " in an outer query.\n\n"
+            "Return: clinic, vet, visits, place -- two names and two"
+            " numbers"
         ),
-        solution=("SELECT v.name, v.grade, b.name FROM vets v"
-                  " LEFT JOIN vets b ON b.vet_id = v.reports_to"),
-        trap_sql=("SELECT v.name, v.grade, b.name FROM vets v"
-                  " JOIN vets b ON b.vet_id = v.reports_to"),
-        note="A column that points at its own table is read with a"
-             " self-join: alias v is the vet, alias b the boss, and"
-             " the ON matches the vet's reports_to to the boss's"
-             " vet_id. Which way round matters -- b.reports_to ="
-             " v.vet_id would list each vet beside the people who"
-             " report to THEM. A partner's reports_to is NULL, NULL"
-             " matches nothing, and a plain JOIN, the trap, drops all"
-             " six partners: 19 rows. LEFT JOIN keeps every row of v"
-             " and fills the boss with NULL. The same shape -- a row"
-             " and its parent in one table -- turns up as categories"
-             " and sub-categories, replies to a message, parts of a"
-             " part.",
-        claims=[("25 vets, six of them partners with no boss",
-                 lambda rows, c: len(rows) == 25 and sum(r[2] is None for r in rows) == 6
-                 and all(r[1] == "partner" for r in rows if r[2] is None)),
-                ("Ben Oyelaran, a graduate, reports to Nadia Novak",
-                 lambda rows, c: ("Ben Oyelaran", "graduate", "Nadia Novak") in rows)],
+        solution=("SELECT clinic, vet, visits, place FROM (SELECT c.name AS clinic, v.name AS vet,"
+                  " COUNT(*) AS visits, RANK() OVER (PARTITION BY c.clinic_id ORDER BY COUNT(*) DESC) AS place"
+                  " FROM appointments a JOIN vets v ON v.vet_id = a.vet_id"
+                  " JOIN clinics c ON c.clinic_id = v.clinic_id"
+                  " WHERE a.status = 'attended' AND a.starts_at >= '2026-01-01' GROUP BY v.vet_id)"
+                  " WHERE place <= 2"),
+        trap_sql=("SELECT clinic, vet, visits, place FROM (SELECT c.name AS clinic, v.name AS vet,"
+                  " COUNT(*) AS visits, RANK() OVER (ORDER BY COUNT(*) DESC) AS place"
+                  " FROM appointments a JOIN vets v ON v.vet_id = a.vet_id"
+                  " JOIN clinics c ON c.clinic_id = v.clinic_id"
+                  " WHERE a.status = 'attended' AND a.starts_at >= '2026-01-01' GROUP BY v.vet_id)"
+                  " WHERE place <= 2"),
+        note="GROUP BY runs first and leaves one row per vet with a"
+             " count. RANK() OVER (PARTITION BY the clinic ORDER BY"
+             " COUNT(*) DESC) then numbers those rows from 1 inside"
+             " each clinic, largest count first. The numbering exists"
+             " only once the SELECT has run, so the whole thing"
+             " becomes a subquery and place <= 2 is tested outside"
+             " it. Without the PARTITION BY, the trap, there is one"
+             " numbering for all 23 vets and the answer is the two"
+             " busiest in the group, both at Riverside. RANK gives"
+             " equal counts the same place and then skips;"
+             " ROW_NUMBER never ties, and DENSE_RANK ties without"
+             " skipping. Here no two of the leaders are level, so"
+             " all three agree.",
+        claims=[("twelve rows, two for each of the six clinics",
+                 lambda rows, c: len(rows) == 12 and len({r[0] for r in rows}) == 6
+                 and sorted(r[3] for r in rows) == [1] * 6 + [2] * 6),
+                ("Priya Chandra leads Riverside with 508; Imran Qadir led Mill Lane with 228",
+                 lambda rows, c: ("Riverside Vets", "Priya Chandra", 508, 1) in rows
+                 and ("Mill Lane Vets", "Imran Qadir", 228, 1) in rows)],
     ),
     dict(
-        id=2, ledger="Q1403", concept="UNDER", tier="1 - Clinics and their vets",
-        title="Everyone under Ruth Jessop",
+        id=2, ledger="Q1418", concept="IDLE", tier="1 - Clinics and their vets",
+        title="Vets who saw nobody in September",
         prompt=(
-            "Ruth Jessop (vet_id 10) is the partner at Hillcrest."
-            " List every vet below her at any depth: those who report"
-            " to her are at depth 1, those who report to them at"
-            " depth 2, and so on down. Ruth herself is not in the"
-            " list. One self-join reaches one level; nobody knows in"
-            " advance how many levels there are. A recursive CTE"
-            " (WITH RECURSIVE) starts from the rows at depth 1 and"
-            " keeps joining vets to what it has found so far, adding"
-            " 1 to the depth each time, until a pass finds"
-            " nobody.\n\n"
-            "Return: vet, grade, depth -- vet is the name"
+            "Which vets had NO attended appointment that started in"
+            " September 2026 -- from 2026-09-01 up to but not"
+            " including 2026-10-01? Some have left, and one has not"
+            " started. 'No matching row' is found by an outer join"
+            " from the vets to the appointments, keeping the vets for"
+            " whom the appointment side came back empty. What makes"
+            " an appointment count -- its status and its month -- is"
+            " part of the matching, so it belongs where the match is"
+            " made.\n\n"
+            "Return: vet_id, name, left_on"
         ),
-        solution=("WITH RECURSIVE under(vet_id, name, grade, depth) AS ("
-                  "SELECT vet_id, name, grade, 1 FROM vets WHERE reports_to = 10"
-                  " UNION ALL SELECT v.vet_id, v.name, v.grade, u.depth + 1 FROM vets v"
-                  " JOIN under u ON v.reports_to = u.vet_id)"
-                  " SELECT name, grade, depth FROM under"),
-        trap_sql=("SELECT v.name, v.grade, 1 FROM vets v WHERE v.reports_to = 10"
-                  " UNION ALL SELECT v.name, v.grade, 2 FROM vets v"
-                  " JOIN vets m ON v.reports_to = m.vet_id WHERE m.reports_to = 10"),
-        note="The CTE has two halves joined by UNION ALL. The first"
-             " is an ordinary SELECT: the vets whose reports_to is"
-             " 10, at depth 1. The second joins vets to the CTE"
-             " itself -- the vets who report to anyone already found"
-             " -- and runs again and again on each pass's new rows"
-             " until it adds none. Hillcrest goes three levels down:"
-             " two seniors, two vets under them, and a graduate under"
-             " one of the vets. The trap writes out depth 1 and depth"
-             " 2 by hand with a self-join and stops, missing Ben"
-             " Oyelaran at depth 3. It would be right for Mill Lane"
-             " and Old Forge, which stop at depth 2, and it goes"
-             " wrong wherever the line is longer, or grows. The"
-             " calendar of nights was this same tool walking along"
-             " dates.",
-        claims=[("five vets: two at depth 1, two at depth 2, one at depth 3",
-                 lambda rows, c: sorted(r[2] for r in rows) == [1, 1, 2, 2, 3]),
-                ("the deepest is Ben Oyelaran, a graduate",
-                 lambda rows, c: [r for r in rows if r[2] == 3] == [("Ben Oyelaran", "graduate", 3)])],
+        solution=("SELECT v.vet_id, v.name, v.left_on FROM vets v LEFT JOIN appointments a"
+                  " ON a.vet_id = v.vet_id AND a.status = 'attended'"
+                  " AND a.starts_at >= '2026-09-01' AND a.starts_at < '2026-10-01'"
+                  " WHERE a.appt_id IS NULL"),
+        trap_sql=("SELECT v.vet_id, v.name, v.left_on FROM vets v LEFT JOIN appointments a"
+                  " ON a.vet_id = v.vet_id WHERE a.appt_id IS NULL"),
+        note="The LEFT JOIN keeps every vet. A vet with September"
+             " visits gets a row for each; a vet with none gets one"
+             " row whose appointment columns are all NULL, and WHERE"
+             " a.appt_id IS NULL keeps exactly those. The status and"
+             " the dates are in the ON because they define what a"
+             " match is. Leave them out, the trap, and the question"
+             " becomes 'vets with no appointment of any kind, ever':"
+             " one row, Zoe Abbott, who has not started. Move them to"
+             " the WHERE and it is worse -- a.status = 'attended' and"
+             " a.appt_id IS NULL can never both be true, so nothing"
+             " comes back at all. NOT EXISTS says the same thing as"
+             " this join and is often easier to read.",
+        claims=[("five vets",
+                 lambda rows, c: len(rows) == 5),
+                ("three left when Mill Lane closed on 2026-04-30, one left in 2025, and Zoe Abbott has not left",
+                 lambda rows, c: sorted(str(r[2]) for r in rows)
+                 == ["2025-11-28", "2026-04-30", "2026-04-30", "2026-04-30", "None"]
+                 and (25, "Zoe Abbott", None) in rows)],
     ),
     dict(
-        id=3, ledger="Q1404", concept="CLASH", tier="1 - Clinics and their vets",
-        title="One vet, two animals, the same minutes",
+        id=3, ledger="Q1419", concept="POWERCUT", tier="1 - Clinics and their vets",
+        title="The power cut at Hillcrest",
         prompt=(
-            "A vet can be with only one animal at a time, but"
-            " emergencies get squeezed in. Find every pair of"
-            " appointments, both with status 'attended', that belong"
-            " to the same vet and overlap in time. An appointment is"
-            " a half-open range from starts_at to ends_at: one that"
-            " begins at the very minute another ends does NOT overlap"
-            " it, and that happens over a thousand times. A self-join"
-            " with the overlap test: each of the two starts before"
-            " the other ends. Each pair once, the lower appt_id"
-            " first.\n\n"
-            "Return: vet_id, first_appt, second_appt, first_starts,"
-            " second_starts"
+            "Hillcrest (clinic 3) lost its power on 2026-03-10 from"
+            " 10:15 until 11:30. Which attended appointments at that"
+            " clinic were in progress at any moment during the cut?"
+            " The cut is a range of time and so is each appointment,"
+            " both half-open. An appointment that began before 10:15"
+            " and was still going when the lights went out counts,"
+            " exactly as one that began during the cut does. The"
+            " overlap test again, this time against two fixed"
+            " timestamps: each range starts before the other"
+            " ends.\n\n"
+            "Return: appt_id, vet, starts_at, ends_at -- vet is the"
+            " vet's name"
         ),
-        solution=("SELECT a.vet_id, a.appt_id, b.appt_id, a.starts_at, b.starts_at FROM appointments a"
-                  " JOIN appointments b ON b.vet_id = a.vet_id AND a.appt_id < b.appt_id"
-                  " AND a.starts_at < b.ends_at AND b.starts_at < a.ends_at"
-                  " WHERE a.status = 'attended' AND b.status = 'attended'"),
-        trap_sql=("SELECT a.vet_id, a.appt_id, b.appt_id, a.starts_at, b.starts_at FROM appointments a"
-                  " JOIN appointments b ON b.vet_id = a.vet_id AND a.appt_id < b.appt_id"
-                  " AND b.starts_at BETWEEN a.starts_at AND a.ends_at"
-                  " WHERE a.status = 'attended' AND b.status = 'attended'"),
-        note="Two ranges overlap when each starts before the other"
-             " ends: a.starts_at < b.ends_at AND b.starts_at <"
-             " a.ends_at. It is one test, symmetrical, and it covers"
-             " every case -- one inside the other, one hanging off"
-             " either end. The trap asks whether b STARTS during a,"
-             " and BETWEEN includes both ends. That is wrong twice"
-             " over: it counts 672 pairs in which the second"
-             " appointment begins the minute the first ends, and it"
-             " misses the 13"
-             " real clashes where the appointment with the higher id"
-             " is the one that starts first. 731 rows where there are"
-             " 72. The strict < is what makes back-to-back"
-             " appointments legal, and a.appt_id < b.appt_id lists"
-             " each pair once, as with the interchangeable rooms.",
-        claims=[("72 pairs",
-                 lambda rows, c: len(rows) == 72),
-                ("in 13 of them the appointment with the lower id starts later",
-                 lambda rows, c: sum(r[3] > r[4] for r in rows) == 13),
-                ("vet 13's appointments 482 and 485 on New Year's Day 2025 are one",
-                 lambda rows, c: (13, 482, 485, "2025-01-01 15:40", "2025-01-01 15:45") in rows)],
+        solution=("SELECT a.appt_id, v.name, a.starts_at, a.ends_at FROM appointments a"
+                  " JOIN vets v ON v.vet_id = a.vet_id WHERE v.clinic_id = 3 AND a.status = 'attended'"
+                  " AND a.starts_at < '2026-03-10 11:30' AND a.ends_at > '2026-03-10 10:15'"),
+        trap_sql=("SELECT a.appt_id, v.name, a.starts_at, a.ends_at FROM appointments a"
+                  " JOIN vets v ON v.vet_id = a.vet_id WHERE v.clinic_id = 3 AND a.status = 'attended'"
+                  " AND a.starts_at >= '2026-03-10 10:15' AND a.starts_at < '2026-03-10 11:30'"),
+        note="An appointment touches the cut when it starts before"
+             " the cut ends AND ends after the cut starts: starts_at"
+             " < '2026-03-10 11:30' and ends_at > '2026-03-10 10:15'."
+             " Each end of the appointment is compared with the"
+             " OPPOSITE end of the cut. Four appointments pass. The"
+             " trap compares starts_at with both ends, which asks"
+             " whether the appointment BEGAN during the cut, and"
+             " loses Kwame Kuffour's 10:05, already ten minutes in"
+             " when the power went. It is the mistake of cancelling"
+             " only the bookings that arrive during a closure, and of"
+             " testing only where a new appointment starts. If a"
+             " range question uses the same column twice, it is"
+             " probably wrong.",
+        claims=[("four appointments",
+                 lambda rows, c: len(rows) == 4),
+                ("one had begun at 10:05, before the cut: appointment 14972, Kwame Kuffour",
+                 lambda rows, c: (14972, "Kwame Kuffour", "2026-03-10 10:05", "2026-03-10 10:50") in rows
+                 and sum(r[2] < "2026-03-10 10:15" for r in rows) == 1)],
     ),
     # ================================================ 2 Owners and pets
     dict(
-        id=4, ledger="Q1405", concept="UNSEEN", tier="2 - Owners and pets",
-        title="Owners whose animals have never been in",
+        id=4, ledger="Q1420", concept="INSURED", tier="2 - Owners and pets",
+        title="Chipped and insured, by species",
         prompt=(
-            "Some owners registered their pets and have never brought"
-            " one in. List the owners who have at least one pet and"
-            " for whom NO appointment of any status exists for ANY of"
-            " their pets, with how many pets each has. An appointment"
-            " knows its pet and a pet knows its owner, so the"
-            " question 'does this owner have an appointment?' is"
-            " asked through pets. NOT EXISTS, with a join inside it,"
-            " and tied to the owner -- not to one pet. Seventy owners"
-            " have no pet at all and do not belong in the answer.\n\n"
-            "Return: owner_id, name, pets"
+            "For each species: how many pets there are, how many have"
+            " a microchip, how many are insured, and the insured as a"
+            " percentage of the species, rounded to one decimal"
+            " place. microchip and insurer are NULL for a pet that"
+            " has none, and COUNT of a column counts only the rows"
+            " where it is not NULL, so no WHERE and no CASE is"
+            " needed. Dividing one whole number by another throws the"
+            " fraction away; make one side a decimal first.\n\n"
+            "Return: species, pets, chipped, insured, pct_insured"
         ),
-        solution=("SELECT o.owner_id, o.name, COUNT(*) FROM owners o JOIN pets p ON p.owner_id = o.owner_id"
-                  " WHERE NOT EXISTS (SELECT 1 FROM pets q JOIN appointments a ON a.pet_id = q.pet_id"
-                  " WHERE q.owner_id = o.owner_id) GROUP BY o.owner_id"),
-        trap_sql=("SELECT o.owner_id, o.name, COUNT(*) FROM owners o JOIN pets p ON p.owner_id = o.owner_id"
-                  " WHERE NOT EXISTS (SELECT 1 FROM appointments a WHERE a.pet_id = p.pet_id)"
-                  " GROUP BY o.owner_id"),
-        note="The subquery asks one thing of each owner: is there a"
-             " pet of THIS owner with an appointment? It joins pets"
-             " to appointments and is tied to the outer query by"
-             " owner_id. The trap ties it to the pet in the outer"
-             " row, which answers a different question -- is THIS pet"
-             " unseen? -- and so keeps an owner who has one pet that"
-             " comes every month and one that never has: 120 owners"
-             " where there should be 93, and for those the count is"
-             " of unseen pets only. What the inner query is"
-             " correlated with decides whose property is being"
-             " tested. The inner join to pets in the outer query is"
-             " what leaves out the seventy owners with no animal.",
-        claims=[("93 owners",
-                 lambda rows, c: len(rows) == 93),
-                ("they have 146 pets between them; Rosa Womersley, owner 2291, has four",
-                 lambda rows, c: sum(r[2] for r in rows) == 146 and (2291, "Rosa Womersley", 4) in rows)],
+        solution=("SELECT species, COUNT(*), COUNT(microchip), COUNT(insurer),"
+                  " ROUND(100.0 * COUNT(insurer) / COUNT(*), 1) FROM pets GROUP BY species"),
+        trap_sql=("SELECT species, COUNT(*), COUNT(microchip), COUNT(insurer),"
+                  " ROUND(100 * COUNT(insurer) / COUNT(*), 1) FROM pets GROUP BY species"),
+        note="COUNT(*) counts rows; COUNT(microchip) counts the rows"
+             " where microchip has a value. Three counts side by side"
+             " from one pass over the table, each ignoring a"
+             " different set of NULLs. The percentage is where it"
+             " goes wrong quietly: 100 * 604 / 1766 is all whole"
+             " numbers, SQLite divides them as whole numbers and"
+             " gets 34, and ROUND(34, 1) is 34.0 -- the rounding"
+             " happened in the division, before ROUND saw anything."
+             " 100.0 makes the multiplication a decimal and the"
+             " division follows: 34.2. The trap is right for birds"
+             " and reptiles, at 0.0, and out by up to nearly a whole"
+             " point for the rest.",
+        claims=[("five species; 1,766 dogs, 1,618 chipped, 604 insured, 34.2 per cent",
+                 lambda rows, c: len(rows) == 5 and ("dog", 1766, 1618, 604, 34.2) in rows),
+                ("no bird or reptile is chipped or insured; rabbits are 7.6 per cent insured",
+                 lambda rows, c: ("bird", 142, 0, 0, 0.0) in rows and ("reptile", 110, 0, 0, 0.0) in rows
+                 and ("rabbit", 328, 28, 25, 7.6) in rows)],
     ),
     dict(
-        id=5, ledger="Q1406", concept="HOUSE", tier="2 - Owners and pets",
-        title="A house full of different animals",
+        id=5, ledger="Q1421", concept="NAMES", tier="2 - Owners and pets",
+        title="Four pets on one line",
         prompt=(
-            "Which owners have three or more LIVING pets (died_on is"
-            " NULL) of three or more DIFFERENT species? Two tests on"
-            " one group, both in HAVING: how many pets, and how many"
-            " different species among them. The group is the owner."
-            " A pet that has died is not counted in either.\n\n"
-            "Return: owner_id, name, pets, species -- two names of"
-            " columns that are counts"
+            "For each owner with exactly four LIVING pets (died_on is"
+            " NULL), give the owner and the four names as ONE piece"
+            " of text: in alphabetical order, separated by a comma"
+            " and a space, like 'Finn, Rolo, Shadow, Toffee'."
+            " GROUP_CONCAT is an aggregate that glues a group's"
+            " values together. It takes the separator as a second"
+            " argument, and an ORDER BY written inside its brackets,"
+            " after the arguments, decides the order they are glued"
+            " in. Two pets of one owner may share a name; both"
+            " appear.\n\n"
+            "Return: owner_id, name, pet_names -- name is the owner's"
         ),
-        solution=("SELECT o.owner_id, o.name, COUNT(*), COUNT(DISTINCT p.species) FROM owners o"
-                  " JOIN pets p ON p.owner_id = o.owner_id WHERE p.died_on IS NULL GROUP BY o.owner_id"
-                  " HAVING COUNT(*) >= 3 AND COUNT(DISTINCT p.species) >= 3"),
-        trap_sql=("SELECT o.owner_id, o.name, COUNT(*), COUNT(DISTINCT p.species) FROM owners o"
-                  " JOIN pets p ON p.owner_id = o.owner_id GROUP BY o.owner_id"
-                  " HAVING COUNT(*) >= 3 AND COUNT(DISTINCT p.species) >= 3"),
-        note="WHERE and HAVING each have a job here. WHERE works on"
-             " rows before the grouping: it removes the pets that"
-             " have died, so they are in neither count. HAVING works"
-             " on the groups after it: three or more pets AND three"
-             " or more different species, two tests joined by AND as"
-             " with the guests faithful to one hotel. The trap leaves"
-             " the WHERE out and counts the dead: 76 owners, nine of"
-             " whom qualify only by an animal that is no longer"
-             " there. 'Living' is a fact about a pet, a row, so it"
-             " cannot go in HAVING; 'three or more' is a fact about"
-             " an owner's pets together, so it cannot go in WHERE.",
-        claims=[("67 owners",
-                 lambda rows, c: len(rows) == 67),
-                ("nobody has five; Matteo Iqbal, owner 71, has four pets of three species",
-                 lambda rows, c: max(r[2] for r in rows) == 4 and (71, "Matteo Iqbal", 4, 3) in rows)],
+        solution=("SELECT o.owner_id, o.name, GROUP_CONCAT(p.name, ', ' ORDER BY p.name) FROM owners o"
+                  " JOIN pets p ON p.owner_id = o.owner_id WHERE p.died_on IS NULL"
+                  " GROUP BY o.owner_id HAVING COUNT(*) = 4"),
+        trap_sql=("SELECT o.owner_id, o.name, GROUP_CONCAT(p.name, ', ') FROM owners o"
+                  " JOIN pets p ON p.owner_id = o.owner_id WHERE p.died_on IS NULL"
+                  " GROUP BY o.owner_id HAVING COUNT(*) = 4"),
+        note="SUM and COUNT boil a group down to a number;"
+             " GROUP_CONCAT boils it down to a text, here four names"
+             " with ', ' between them. Like any aggregate it sits"
+             " beside GROUP BY, and HAVING COUNT(*) = 4 picks the"
+             " groups. What it does NOT promise is an order: without"
+             " the ORDER BY inside the brackets, the trap, the names"
+             " come out in whatever order the rows were read, which"
+             " for Matteo Iqbal is 'Toffee, Shadow, Rolo, Finn'. The"
+             " ORDER BY at the end of a query sorts rows of the"
+             " result and cannot reach inside a text that is already"
+             " built. The separator is exact too: ',' and ', ' are"
+             " different answers.",
+        claims=[("69 owners",
+                 lambda rows, c: len(rows) == 69),
+                ("Matteo Iqbal, owner 71: 'Finn, Rolo, Shadow, Toffee'",
+                 lambda rows, c: (71, "Matteo Iqbal", "Finn, Rolo, Shadow, Toffee") in rows),
+                ("Umar Metcalfe, owner 118, has two called Coco",
+                 lambda rows, c: (118, "Umar Metcalfe", "Coco, Coco, Luna, Rex") in rows)],
     ),
     dict(
-        id=6, ledger="Q1407", concept="GROWTH", tier="2 - Owners and pets",
-        title="A puppy on the scales",
+        id=6, ledger="Q1422", concept="AGES", tier="2 - Owners and pets",
+        title="Puppies, adults and seniors",
         prompt=(
-            "Charlie (pet_id 288) is a dog born in May 2025. For each"
-            " attended appointment at which he was weighed (weight_g"
-            " is not NULL), give the day, the weight, and the gain"
-            " since the weigh-in before it, which is NULL for the"
-            " first. A window function that looks back one row does"
-            " the subtraction's other half. The order that matters is"
-            " the order of the visits, and appt_id is not that:"
-            " appointments are numbered as they are BOOKED.\n\n"
-            "Return: day, weight_g, gain -- day is the date part of"
-            " starts_at"
+            "Put every LIVING dog into an age band as of 2026-09-30:"
+            " 'puppy' if it is under 1 year old, 'adult' from 1 year"
+            " to under 8, 'senior' at 8 or more. Age in years is the"
+            " number of days from born_on to 2026-09-30, by"
+            " julianday, divided by 365.25. For each band give the"
+            " number of dogs and how many of them are insured. A CASE"
+            " expression makes the band, and it can be grouped by."
+            " CASE takes the FIRST branch that is true, so the order"
+            " of the branches is part of the answer.\n\n"
+            "Return: band, dogs, insured"
         ),
-        solution=("SELECT date(starts_at), weight_g, weight_g - LAG(weight_g) OVER (ORDER BY starts_at)"
-                  " FROM appointments WHERE pet_id = 288 AND weight_g IS NOT NULL"),
-        trap_sql=("SELECT date(starts_at), weight_g, weight_g - LAG(weight_g) OVER (ORDER BY appt_id)"
-                  " FROM appointments WHERE pet_id = 288 AND weight_g IS NOT NULL"),
-        note="LAG(weight_g) OVER (ORDER BY starts_at) is the weight"
-             " on the previous row in visit order, NULL when there is"
-             " none, and subtracting it gives the gain. The WHERE"
-             " runs before the window, so the two visits where"
-             " Charlie was not weighed are gone and each weigh-in is"
-             " compared with the last real one. The trap orders the"
-             " window by appt_id. An appointment made weeks ahead has"
-             " a lower id than one made on the day, so twice a"
-             " weigh-in is taken out of turn and six of the fourteen"
-             " gains come out wrong: the two small losses he really"
-             " had, at Christmas and in June, disappear, and a loss"
-             " of 180 grams appears in July that never happened. An"
-             " id says in what order rows were created; when"
-             " something happened is in a date column.",
-        claims=[("fourteen weigh-ins, from 7,260 grams to 27,580",
-                 lambda rows, c: len(rows) == 14 and min(r[1] for r in rows) == 7260
-                 and max(r[1] for r in rows) == 27580),
-                ("the first has no gain; the second, on 2025-10-01, is 6,970 up",
-                 lambda rows, c: ("2025-05-28", 7260, None) in rows and ("2025-10-01", 14230, 6970) in rows),
-                ("on 2025-12-26 he was 170 grams down on the day before",
-                 lambda rows, c: ("2025-12-26", 18330, -170) in rows)],
+        solution=("SELECT CASE WHEN " + _AGE + " < 1 THEN 'puppy' WHEN " + _AGE + " < 8 THEN 'adult'"
+                  " ELSE 'senior' END, COUNT(*), COUNT(insurer) FROM pets"
+                  " WHERE species = 'dog' AND died_on IS NULL GROUP BY 1"),
+        trap_sql=("SELECT CASE WHEN " + _AGE + " >= 1 THEN 'adult' WHEN " + _AGE + " >= 8 THEN 'senior'"
+                  " ELSE 'puppy' END, COUNT(*), COUNT(insurer) FROM pets"
+                  " WHERE species = 'dog' AND died_on IS NULL GROUP BY 1"),
+        note="The CASE is worked out for every dog and GROUP BY 1"
+             " groups by its result, so three bands come from a"
+             " column that holds only birthdays. The branches are"
+             " tried in order and the first true one wins, which is"
+             " what lets the second branch say only '< 8': anything"
+             " that reaches it is already 1 or more. The trap asks"
+             " '>= 1' first. Every dog of 8 or more is also 1 or"
+             " more, so it is called an adult and the 'senior' branch"
+             " is never reached: 1,702 adults, no seniors, and no"
+             " error. With thresholds going up, test with <, smallest"
+             " first; going down, with >=, largest first. Only 13"
+             " living dogs are under a year old.",
+        claims=[("three bands, 1,715 living dogs",
+                 lambda rows, c: len(rows) == 3 and sum(r[1] for r in rows) == 1715),
+                ("13 puppies, 1,115 adults, 587 seniors; 192 of the seniors are insured",
+                 lambda rows, c: sorted(rows) == [("adult", 1115, 393), ("puppy", 13, 2), ("senior", 587, 192)])],
     ),
     # ================================================ 3 Money and time
     dict(
-        id=7, ledger="Q1408", concept="BILLED", tier="3 - Money and time",
-        title="What each clinic billed in 2026",
+        id=7, ledger="Q1423", concept="WEEK", tier="3 - Money and time",
+        title="One week at Riverside, day by day",
         prompt=(
-            "A treatment is one line of a bill: qty of something at"
-            " unit_cents each, so the line costs qty times"
-            " unit_cents. For appointments that started in 2026, give"
-            " each clinic's name, the number of different"
-            " appointments that were billed anything, and the total"
-            " billed. The clinic is four tables from the money: a"
-            " treatment knows its appointment, an appointment its"
-            " vet, a vet their clinic. Treatments exist only on"
-            " attended appointments, so no status test is"
-            " needed.\n\n"
-            "Return: clinic, visits, billed_cents"
+            "Riverside (clinic 1) opens Monday to Saturday. For the"
+            " week of Monday 2026-03-09 to Saturday 2026-03-14, both"
+            " days included, give each day's number of attended"
+            " appointments at that clinic and the number of different"
+            " vets who had one. starts_at is a timestamp: 'on or"
+            " before the 14th' written against the bare date leaves"
+            " out everything that happened ON the 14th, because"
+            " '2026-03-14 09:00' sorts after '2026-03-14'. Close the"
+            " far end of the range so that the whole of Saturday is"
+            " inside it.\n\n"
+            "Return: day, visits, vets -- day is the date part of"
+            " starts_at"
         ),
-        solution=("SELECT c.name, COUNT(DISTINCT a.appt_id), SUM(t.qty * t.unit_cents) FROM treatments t"
-                  " JOIN appointments a ON a.appt_id = t.appt_id JOIN vets v ON v.vet_id = a.vet_id"
-                  " JOIN clinics c ON c.clinic_id = v.clinic_id WHERE a.starts_at >= '2026-01-01'"
-                  " GROUP BY c.clinic_id"),
-        trap_sql=("SELECT c.name, COUNT(DISTINCT a.appt_id), SUM(t.unit_cents) FROM treatments t"
-                  " JOIN appointments a ON a.appt_id = t.appt_id JOIN vets v ON v.vet_id = a.vet_id"
-                  " JOIN clinics c ON c.clinic_id = v.clinic_id WHERE a.starts_at >= '2026-01-01'"
-                  " GROUP BY c.clinic_id"),
-        note="The joins follow the foreign keys in a straight line,"
-             " each ON matching a child to its parent, and no step"
-             " multiplies rows because each treatment has exactly one"
-             " appointment, one vet, one clinic. The row of the"
-             " result is a treatment line until GROUP BY folds them,"
-             " which is why the appointments need COUNT(DISTINCT):"
-             " a visit with three lines is three rows. The multiplying"
-             " happens inside the SUM, row by row. The trap adds up"
-             " unit_cents alone, as if every quantity were 1; most"
-             " are, which is what makes it hard to see, and each"
-             " clinic comes out about a tenth short -- Riverside"
-             " 32,706,600 against 36,401,400. Mill Lane closed at the"
-             " end of April and has four months' worth.",
-        claims=[("six clinics; Riverside Vets billed 36,401,400 cents on 2,177 visits",
-                 lambda rows, c: len(rows) == 6 and ("Riverside Vets", 2177, 36401400) in rows),
-                ("Mill Lane Vets, which closed in April, billed 6,497,550 on 529",
-                 lambda rows, c: ("Mill Lane Vets", 529, 6497550) in rows)],
+        solution=("SELECT date(a.starts_at), COUNT(*), COUNT(DISTINCT a.vet_id) FROM appointments a"
+                  " JOIN vets v ON v.vet_id = a.vet_id WHERE v.clinic_id = 1 AND a.status = 'attended'"
+                  " AND a.starts_at >= '2026-03-09' AND a.starts_at < '2026-03-15' GROUP BY 1"),
+        trap_sql=("SELECT date(a.starts_at), COUNT(*), COUNT(DISTINCT a.vet_id) FROM appointments a"
+                  " JOIN vets v ON v.vet_id = a.vet_id WHERE v.clinic_id = 1 AND a.status = 'attended'"
+                  " AND a.starts_at BETWEEN '2026-03-09' AND '2026-03-14' GROUP BY 1"),
+        note="A range of timestamps is closed with 'less than the"
+             " day AFTER the last one': starts_at >= '2026-03-09' AND"
+             " starts_at < '2026-03-15'. Both ends are stated, and"
+             " the far one works whatever the time of day. BETWEEN"
+             " '2026-03-09' AND '2026-03-14', the trap, stops at the"
+             " text '2026-03-14', and every timestamp on that day is"
+             " longer and so sorts after it: five rows, and"
+             " Saturday's seven appointments are gone. The near end"
+             " is safe only because '2026-03-09 09:00' sorts after"
+             " '2026-03-09'. date(starts_at) BETWEEN the two dates"
+             " would also be right, at the cost of working date()"
+             " out for every row in the table.",
+        claims=[("six days, 67 appointments",
+                 lambda rows, c: len(rows) == 6 and sum(r[1] for r in rows) == 67),
+                ("Saturday the 14th had 7, shared by 4 vets; Tuesday was busiest with 14",
+                 lambda rows, c: ("2026-03-14", 7, 4) in rows and ("2026-03-10", 14, 5) in rows
+                 and max(r[1] for r in rows) == 14)],
     ),
     dict(
-        id=8, ledger="Q1409", concept="OWING", tier="3 - Money and time",
-        title="September's bills that are not settled",
+        id=8, ledger="Q1424", concept="RUNNING", tier="3 - Money and time",
+        title="Old Forge's billing as it mounts up",
         prompt=(
-            "For appointments that started on or after 2026-09-01,"
-            " find those that were billed something and have not been"
-            " paid in full: what was billed (the sum of qty times"
-            " unit_cents), what has been paid (the sum of"
-            " amount_cents, 0 if there is no payment at all), and the"
-            " difference. An appointment has many treatments and many"
-            " payments, so each is added up on its own, grouped by"
-            " appointment, before the two meet. Many of these bills"
-            " have had NO payment yet, so the payments side must not"
-            " be allowed to throw the appointment away.\n\n"
-            "Return: appt_id, billed_cents, paid_cents, owing_cents"
+            "Old Forge Vets (clinic 5) opened in October 2025. For"
+            " each month since, written 'YYYY-MM' from the"
+            " appointment's starts_at, give what the clinic billed --"
+            " the sum of qty times unit_cents over its treatments --"
+            " and the running total: that month and every month"
+            " before it added together. A window SUM with an ORDER BY"
+            " in its OVER adds up everything from the first row to"
+            " the current one, and it can be laid over a grouped"
+            " query: a SUM of the group's SUM.\n\n"
+            "Return: month, billed_cents, running_cents"
         ),
-        solution=("WITH b AS (SELECT appt_id, SUM(qty * unit_cents) AS billed FROM treatments GROUP BY appt_id),"
-                  " p AS (SELECT appt_id, SUM(amount_cents) AS paid FROM payments GROUP BY appt_id)"
-                  " SELECT a.appt_id, b.billed, COALESCE(p.paid, 0), b.billed - COALESCE(p.paid, 0)"
-                  " FROM appointments a JOIN b ON b.appt_id = a.appt_id LEFT JOIN p ON p.appt_id = a.appt_id"
-                  " WHERE a.starts_at >= '2026-09-01' AND b.billed > COALESCE(p.paid, 0)"),
-        trap_sql=("WITH b AS (SELECT appt_id, SUM(qty * unit_cents) AS billed FROM treatments GROUP BY appt_id),"
-                  " p AS (SELECT appt_id, SUM(amount_cents) AS paid FROM payments GROUP BY appt_id)"
-                  " SELECT a.appt_id, b.billed, p.paid, b.billed - p.paid"
-                  " FROM appointments a JOIN b ON b.appt_id = a.appt_id JOIN p ON p.appt_id = a.appt_id"
-                  " WHERE a.starts_at >= '2026-09-01' AND b.billed > p.paid"),
-        note="Two CTEs, each one row per appointment: the bill and"
-             " the payments. Joined after they are summed, neither"
-             " can multiply the other, which a join of both child"
-             " tables to the appointment would do. The bill side is"
-             " an inner join, because an appointment billed nothing"
-             " is not wanted. The payments side is a LEFT JOIN with"
-             " COALESCE, because 'no payment yet' is the commonest"
-             " way of owing: 38 of the 93. The trap joins payments"
-             " with a plain JOIN and finds only the 55 that have paid"
-             " something; and were it a LEFT JOIN without the"
-             " COALESCE, billed > NULL would be neither true nor"
-             " false and the 38 would vanish all the same. September"
-             " is high because insurers pay weeks after the visit.",
-        claims=[("93 appointments, owing 2,122,750 cents between them",
-                 lambda rows, c: len(rows) == 93 and sum(r[3] for r in rows) == 2122750),
-                ("for 40 of them paid_cents is 0",
-                 lambda rows, c: sum(r[2] == 0 for r in rows) == 40)],
+        solution=("SELECT strftime('%Y-%m', a.starts_at), SUM(t.qty * t.unit_cents),"
+                  " SUM(SUM(t.qty * t.unit_cents)) OVER (ORDER BY strftime('%Y-%m', a.starts_at))"
+                  " FROM treatments t JOIN appointments a ON a.appt_id = t.appt_id"
+                  " JOIN vets v ON v.vet_id = a.vet_id WHERE v.clinic_id = 5 GROUP BY 1"),
+        trap_sql=("SELECT strftime('%Y-%m', a.starts_at), SUM(t.qty * t.unit_cents),"
+                  " SUM(SUM(t.qty * t.unit_cents)) OVER ()"
+                  " FROM treatments t JOIN appointments a ON a.appt_id = t.appt_id"
+                  " JOIN vets v ON v.vet_id = a.vet_id WHERE v.clinic_id = 5 GROUP BY 1"),
+        note="GROUP BY makes twelve rows, one a month, each with its"
+             " SUM. The window then runs over those twelve: the inner"
+             " SUM belongs to the GROUP BY, the outer one to the"
+             " OVER. With ORDER BY in the OVER, the window for each"
+             " row reaches from the first month to that one, so the"
+             " figure grows down the page and the last row is the"
+             " grand total, 19,114,900. Take the ORDER BY out, the"
+             " trap, and the window is the whole result for every"
+             " row: the grand total twelve times, a share-of-total"
+             " column and not a running one. One word decides which."
+             " strftime('%Y-%m', ...) sorts correctly as text, which"
+             " is why the year comes first.",
+        claims=[("twelve months, October 2025 to September 2026",
+                 lambda rows, c: len(rows) == 12 and min(r[0] for r in rows) == "2025-10"
+                 and max(r[0] for r in rows) == "2026-09"),
+                ("November 2025 billed 1,346,100, bringing the total to 2,498,150",
+                 lambda rows, c: ("2025-11", 1346100, 2498150) in rows),
+                ("by September 2026 the running total is 19,114,900",
+                 lambda rows, c: [r[2] for r in rows if r[0] == "2026-09"] == [19114900])],
     ),
     dict(
-        id=9, ledger="Q1410", concept="MINUTES", tier="3 - Money and time",
-        title="How long a visit lasts",
+        id=9, ledger="Q1425", concept="BIGSPEND", tier="3 - Money and time",
+        title="The owners with the biggest bills this year",
         prompt=(
-            "For attended appointments, by reason: how many there"
-            " were, their average length in minutes and the longest."
-            " starts_at and ends_at are text, and one piece of text"
-            " cannot be taken from another. strftime can turn a"
-            " timestamp into the number of SECONDS since 1970, a"
-            " whole number that can be subtracted; sixty of those"
-            " make a minute. The average is compared to two decimal"
-            " places.\n\n"
-            "Return: reason, visits, avg_minutes, longest"
+            "Which owners were billed more than 400,000 cents in all"
+            " for appointments that started in 2026 -- every"
+            " treatment of every one of their pets added together?"
+            " The owner is three joins from the money: a treatment"
+            " knows its appointment, the appointment its pet, the pet"
+            " its owner. The test is on an owner's total, a whole"
+            " group, so it belongs in HAVING, and the group is the"
+            " OWNER: an owner whose two pets cost 250,000 each"
+            " qualifies, though neither pet does.\n\n"
+            "Return: owner_id, name, billed_cents"
         ),
-        solution=("SELECT reason, COUNT(*), AVG(" + _MINS + "), MAX(" + _MINS + ")"
-                  " FROM appointments WHERE status = 'attended' GROUP BY reason"),
-        trap_sql=("SELECT reason, COUNT(*), AVG(ends_at - starts_at), MAX(ends_at - starts_at)"
-                  " FROM appointments WHERE status = 'attended' GROUP BY reason"),
-        note="strftime('%s', starts_at) is the timestamp as seconds"
-             " since 1970, so the difference of two is a length in"
-             " seconds and dividing by 60 gives minutes, exactly,"
-             " because every appointment starts and ends on a"
-             " minute. The trap subtracts the columns as they are."
-             " SQLite does not refuse: it reads each text as a number"
-             " as far as it can, which is the year, 2026, and 2026"
-             " minus 2026 is 0 for every appointment in the table. A"
-             " wrong answer with no error is the worst kind."
-             " julianday would give the length in days, and"
-             " multiplying by 1440 leaves fractions like"
-             " 19.99999999; seconds stay whole. Surgery averages 88"
-             " minutes and a vaccination is always 15.",
-        claims=[("seven reasons, 20,266 visits",
-                 lambda rows, c: len(rows) == 7 and sum(r[1] for r in rows) == 20266),
-                ("a vaccination is always 15 minutes; surgery averages 88.32 and can take 120",
-                 lambda rows, c: [(r[1], round(r[2], 2), r[3]) for r in rows if r[0] == "vaccination"]
-                 == [(4108, 15.0, 15)]
-                 and [(round(r[2], 2), r[3]) for r in rows if r[0] == "surgery"] == [(88.32, 120)])],
+        solution=("SELECT o.owner_id, o.name, SUM(t.qty * t.unit_cents) " + _BILL
+                  + " GROUP BY o.owner_id HAVING SUM(t.qty * t.unit_cents) > 400000"),
+        trap_sql=("SELECT o.owner_id, o.name, SUM(t.qty * t.unit_cents) " + _BILL
+                  + " GROUP BY o.owner_id, p.pet_id HAVING SUM(t.qty * t.unit_cents) > 400000"),
+        note="Three joins bring every 2026 treatment line together"
+             " with its owner; GROUP BY o.owner_id folds them into"
+             " one row an owner; HAVING keeps the rows whose total"
+             " passes. The joins run in a straight line from child to"
+             " parent, so nothing is counted twice. The trap adds"
+             " the pet to the GROUP BY. That makes a group for each"
+             " pet, the HAVING tests each pet's total, and an owner"
+             " appears only if a single animal cost that much -- and"
+             " would appear twice if two did. What you group by is"
+             " what the test is about. No single line of any bill"
+             " reaches 400,000, so a WHERE on the row would find"
+             " nothing at all.",
+        claims=[("seven owners",
+                 lambda rows, c: len(rows) == 7),
+                ("each of them over 400,000 cents",
+                 lambda rows, c: min(r[2] for r in rows) > 400000)],
     ),
     # ================================================= 4 Changing rows
     dict(
-        id=10, ledger="Q1411", concept="CHIPFREE", tier="4 - Changing rows",
+        id=10, ledger="Q1426", concept="SWAP", tier="4 - Changing rows",
         kind="script",
-        title="Microchips are free on the plus plan",
+        title="Two insurers entered the wrong way round",
         prompt=(
-            "Owners on the 'plus' care plan should not have been"
-            " charged for microchips this year. Delete every"
-            " treatment of kind 'microchip' that is on an appointment"
-            " starting 2026-01-01 or later, for a pet whose owner's"
-            " plan is 'plus'. The rows to go are treatments and"
-            " nothing else: the appointments, the pets, the owners"
-            " and every other line of those bills stay. The facts"
-            " that pick them out are up to three tables away -- the"
-            " date is on the appointment and the plan is on the owner"
-            " -- so they are reached through a subquery on appt_id."
-            " One statement. Count the conditions.\n\n"
-            "Checked: treatments by kind, by whether the owner is on"
-            " the plus plan, and by whether the appointment is in"
-            " 2026: how many and their total"
+            "At registration in Settle the two commonest insurers"
+            " were mixed up. For every pet whose OWNER's town is"
+            " 'Settle': a pet recorded with 'Petsure' is really with"
+            " 'Tailwind', and a pet recorded with 'Tailwind' is"
+            " really with 'Petsure'. Pets with 'Fourpaws' or with no"
+            " insurer are correct as they stand, and so is every pet"
+            " elsewhere. In ONE UPDATE: a CASE on the right of SET"
+            " decides each row's new value from its old one. Two"
+            " UPDATEs, one after the other, cannot do a swap. Mind"
+            " what a CASE gives a row that none of its branches"
+            " names.\n\n"
+            "Checked: pets by insurer, for Settle and for everywhere"
+            " else: how many, and the sum of their pet_ids"
         ),
-        solution=("DELETE FROM treatments\n"
-                  "WHERE kind = 'microchip'\n"
-                  "  AND appt_id IN (SELECT a.appt_id FROM appointments a\n"
-                  "                  JOIN pets p ON p.pet_id = a.pet_id\n"
-                  "                  JOIN owners o ON o.owner_id = p.owner_id\n"
-                  "                  WHERE o.plan = 'plus' AND a.starts_at >= '2026-01-01');"),
-        trap_sql=("DELETE FROM treatments\n"
-                  "WHERE kind = 'microchip'\n"
-                  "  AND appt_id IN (SELECT a.appt_id FROM appointments a\n"
-                  "                  JOIN pets p ON p.pet_id = a.pet_id\n"
-                  "                  JOIN owners o ON o.owner_id = p.owner_id\n"
-                  "                  WHERE o.plan = 'plus');"),
-        probe_sql=("SELECT t.kind, o.plan IS 'plus', a.starts_at >= '2026-01-01', COUNT(*), SUM(t.qty * t.unit_cents)"
-                   " FROM treatments t JOIN appointments a ON a.appt_id = t.appt_id"
-                   " JOIN pets p ON p.pet_id = a.pet_id JOIN owners o ON o.owner_id = p.owner_id"
-                   " GROUP BY 1, 2, 3"),
-        note="DELETE names the table whose rows go, and here that is"
-             " treatments -- not appointments, pets or owners, which"
-             " are only consulted. One condition is about the"
-             " treatment itself, its kind, and sits in the DELETE's"
-             " own WHERE. The other two live elsewhere, so a subquery"
-             " walks appointments to pets to owners and hands back"
-             " the appt_ids that qualify. Five lines go, 10,900"
-             " cents. The trap carries the kind and the plan and"
-             " drops the date, taking 2025's two microchips as well."
-             " Three conditions in the task, three terms in the"
-             " statement: it is worth ticking them off. Run the"
-             " WHERE as a SELECT COUNT(*) first -- a DELETE outside a"
-             " transaction has no undo.",
-        claims=[("no microchip line is left for a plus-plan owner in 2026",
-                 lambda rows, c: not [r for r in rows if r[:3] == ("microchip", 1, 1)]),
-                ("their two from 2025 are still there, 4,550 cents, and 35,729 treatments remain",
-                 lambda rows, c: ("microchip", 1, 0, 2, 4550) in rows and sum(r[3] for r in rows) == 35729)],
+        solution=("UPDATE pets SET insurer = CASE insurer WHEN 'Petsure' THEN 'Tailwind'\n"
+                  "                                  WHEN 'Tailwind' THEN 'Petsure'\n"
+                  "                                  ELSE insurer END\n"
+                  "WHERE owner_id IN (SELECT owner_id FROM owners WHERE town = 'Settle');"),
+        trap_sql=("UPDATE pets SET insurer = 'Tailwind'\n"
+                  "WHERE insurer = 'Petsure' AND owner_id IN (SELECT owner_id FROM owners WHERE town = 'Settle');\n"
+                  "UPDATE pets SET insurer = 'Petsure'\n"
+                  "WHERE insurer = 'Tailwind' AND owner_id IN (SELECT owner_id FROM owners WHERE town = 'Settle');"),
+        probe_sql=("SELECT o.town = 'Settle', p.insurer, COUNT(*), SUM(p.pet_id) FROM pets p"
+                   " JOIN owners o ON o.owner_id = p.owner_id GROUP BY 1, 2"),
+        note="An UPDATE reads each row's OLD values and writes its"
+             " new ones, row by row, so within one statement a"
+             " Petsure pet becomes Tailwind and a Tailwind pet"
+             " becomes Petsure and neither sees the other's change."
+             " Two statements cannot do it: the trap moves the 65"
+             " Petsure pets to Tailwind, and then the second UPDATE"
+             " moves all 103 Tailwind pets -- the 38 real ones and"
+             " the 65 just arrived -- to Petsure. Nobody is left with"
+             " Tailwind. The ELSE insurer matters as much: a CASE"
+             " with no ELSE gives NULL to anything it does not name,"
+             " and the sixteen Fourpaws pets in Settle would silently"
+             " lose their insurer. A WHERE insurer IN ('Petsure',"
+             " 'Tailwind') would protect them too.",
+        claims=[("in Settle 65 pets are now with Tailwind and 38 with Petsure",
+                 lambda rows, c: [r[2] for r in rows if r[:2] == (1, "Tailwind")] == [65]
+                 and [r[2] for r in rows if r[:2] == (1, "Petsure")] == [38]),
+                ("Settle's 16 Fourpaws pets and 282 uninsured ones are as they were, and so is everywhere else",
+                 lambda rows, c: [r[2] for r in rows if r[:2] == (1, "Fourpaws")] == [16]
+                 and [r[2] for r in rows if r[:2] == (1, None)] == [282]
+                 and [r[2] for r in rows if r[:2] == (0, "Petsure")] == [426]
+                 and [r[2] for r in rows if r[:2] == (0, "Tailwind")] == [268])],
     ),
     dict(
-        id=11, ledger="Q1412", concept="LATE", tier="4 - Changing rows",
+        id=11, ledger="Q1427", concept="UPSERT", tier="4 - Changing rows",
         kind="script",
-        title="Appointments for animals that have died",
+        title="A clinic moves, and a clinic opens",
         prompt=(
-            "A few pets have died with an appointment still in the"
-            " diary. Cancel every appointment that has status"
-            " 'booked' and belongs to a pet whose died_on is not"
-            " NULL: set its status to 'cancelled' and its"
-            " cancelled_at to exactly '2026-09-30 18:00'. Those pets'"
-            " earlier appointments -- attended, missed or already"
-            " cancelled -- are history and must not change. A CHECK"
-            " ties the two columns together, so both are set in the"
-            " one UPDATE.\n\n"
-            "Checked: appointments by status, for pets that have died"
-            " and for the rest: how many, how many have a"
-            " cancelled_at, and how many were cancelled at"
-            " '2026-09-30 18:00'"
+            "Head office sends two lines, each a clinic's name, its"
+            " town and an opening date: ('Old Forge Vets',"
+            " 'Northallerton', '2026-10-12') and ('Dale End Vets',"
+            " 'Grassington', '2026-10-12'). The rule: if no clinic"
+            " has that name, add it. If one has, it has MOVED -- set"
+            " its town to the new one and leave everything else"
+            " about it, its opened_on included, as it was. The name"
+            " column of clinics is UNIQUE. One INSERT of both rows"
+            " with an ON CONFLICT clause that says what to do"
+            " instead when a row collides: inside DO UPDATE, the row"
+            " that was refused is called excluded.\n\n"
+            "Checked: every clinic's id, name, town and opened_on"
         ),
-        solution=("UPDATE appointments SET status = 'cancelled', cancelled_at = '2026-09-30 18:00'\n"
-                  "WHERE status = 'booked'\n"
-                  "  AND pet_id IN (SELECT pet_id FROM pets WHERE died_on IS NOT NULL);"),
-        trap_sql=("UPDATE appointments SET status = 'cancelled', cancelled_at = '2026-09-30 18:00'\n"
-                  "WHERE pet_id IN (SELECT pet_id FROM pets WHERE died_on IS NOT NULL);"),
-        probe_sql=("SELECT p.died_on IS NOT NULL, a.status, COUNT(*), COUNT(a.cancelled_at),"
-                   " SUM(a.cancelled_at = '2026-09-30 18:00') FROM appointments a"
-                   " JOIN pets p ON p.pet_id = a.pet_id GROUP BY 1, 2"),
-        note="Two conditions pick the rows: the appointment is still"
-             " 'booked', and its pet has died. The second is a fact"
-             " on another table, reached with IN and a subquery;"
-             " IS NOT NULL, because nothing equals or differs from"
-             " NULL. Seven appointments change. The trap forgets the"
-             " status and cancels everything those animals ever had:"
-             " 721 rows, 628 of them visits that really happened,"
-             " now marked as cancelled this evening, with their"
-             " treatments and payments hanging off appointments that"
-             " claim not to have taken place. An UPDATE with too"
-             " wide a WHERE does not fail; it succeeds. And the"
-             " value is checked to the character: '2026-09-30"
-             " 18:00:00' is a different piece of text.",
-        claims=[("dead pets have no booked appointment left, and 67 cancelled, 7 of them at six that evening",
-                 lambda rows, c: not [r for r in rows if r[:2] == (1, "booked")]
-                 and (1, "cancelled", 67, 67, 7) in rows),
-                ("their 628 attended visits, and the other pets' 223 bookings, are as they were",
-                 lambda rows, c: (1, "attended", 628, 0, None) in rows and (0, "booked", 223, 0, None) in rows)],
+        solution=("INSERT INTO clinics (name, town, opened_on)\n"
+                  "VALUES ('Old Forge Vets', 'Northallerton', '2026-10-12'),\n"
+                  "       ('Dale End Vets', 'Grassington', '2026-10-12')\n"
+                  "ON CONFLICT (name) DO UPDATE SET town = excluded.town;"),
+        trap_sql=("INSERT OR IGNORE INTO clinics (name, town, opened_on)\n"
+                  "VALUES ('Old Forge Vets', 'Northallerton', '2026-10-12'),\n"
+                  "       ('Dale End Vets', 'Grassington', '2026-10-12');"),
+        probe_sql="SELECT clinic_id, name, town, opened_on FROM clinics",
+        note="An upsert is an INSERT with a plan B. ON CONFLICT"
+             " (name) names the unique column that might collide, and"
+             " DO UPDATE SET town = excluded.town says what to do to"
+             " the row ALREADY THERE: take the town from the row that"
+             " was refused, and nothing else. Old Forge keeps its id,"
+             " its three vets and its 2025 opening date and moves to"
+             " Northallerton; Dale End, colliding with nothing, is"
+             " inserted as clinic 7. The trap, INSERT OR IGNORE,"
+             " throws a colliding row away: Dale End goes in and Old"
+             " Forge stays in Thirsk, without a word. INSERT OR"
+             " REPLACE would be louder -- it deletes the old row"
+             " first, and the foreign key from vets stops it. The"
+             " conflict target has to be a column with a UNIQUE or"
+             " PRIMARY KEY on it.",
+        claims=[("seven clinics; Old Forge Vets is still clinic 5, opened 2025-10-01, now in Northallerton",
+                 lambda rows, c: len(rows) == 7 and (5, "Old Forge Vets", "Northallerton", "2025-10-01") in rows),
+                ("Dale End Vets is clinic 7, in Grassington, opening 2026-10-12",
+                 lambda rows, c: (7, "Dale End Vets", "Grassington", "2026-10-12") in rows)],
     ),
     dict(
-        id=12, ledger="Q1413", concept="NOSHOW", tier="4 - Changing rows",
+        id=12, ledger="Q1428", concept="FOLLOWUP", tier="4 - Changing rows",
         kind="script",
-        title="A fee for not turning up",
+        title="A check-up two weeks after surgery",
         prompt=(
-            "From September 2026 a missed appointment is charged for."
-            " For every appointment with status 'no_show' that"
-            " started in September 2026, insert one treatment: kind"
-            " 'consultation', qty 1, and a unit_cents of 1500 if the"
-            " reason was 'checkup' or 'vaccination' and 3000 for any"
-            " other reason. INSERT ... SELECT makes one new row for"
-            " each row a query returns, and a CASE chooses the price."
-            " starts_at is a timestamp, not a date: '2026-09-30"
-            " 10:15' sorts AFTER '2026-09-30', so think about how to"
-            " say 'in September' so that the last day is in it.\n\n"
-            "Checked: treatments by the status of their appointment"
-            " and kind: how many and their total; and no_show"
-            " appointments with a treatment, by day, for the last"
-            " three days of the month"
+            "Every animal that had surgery in the week of Monday"
+            " 2026-09-21 to Friday 2026-09-25 (status 'attended',"
+            " reason 'surgery', both days included) gets a follow-up."
+            " Insert one appointment for each: the same pet and vet,"
+            " booked_at '2026-09-30 17:00', starting exactly 14 days"
+            " after the surgery started, at the same time of day, and"
+            " ending 20 minutes later, reason 'checkup', status"
+            " 'booked'. An INSERT ... SELECT fills the columns BY"
+            " POSITION, first to first. datetime() adds seconds to"
+            " its answer; strftime with '%Y-%m-%d %H:%M' takes the"
+            " same '+14 days' modifiers and keeps the table's"
+            " format.\n\n"
+            "Checked: the appointments booked at 17:00 that day, by"
+            " date: how many, sums of pet and vet ids, first start,"
+            " last end, minutes, checkups booked"
         ),
-        solution=("INSERT INTO treatments (appt_id, kind, qty, unit_cents)\n"
-                  "SELECT appt_id, 'consultation', 1,\n"
-                  "       CASE WHEN reason IN ('checkup', 'vaccination') THEN 1500 ELSE 3000 END\n"
+        solution=("INSERT INTO appointments (pet_id, vet_id, booked_at, starts_at, ends_at, reason, status)\n"
+                  "SELECT pet_id, vet_id, '2026-09-30 17:00',\n"
+                  "       strftime('%Y-%m-%d %H:%M', starts_at, '+14 days'),\n"
+                  "       strftime('%Y-%m-%d %H:%M', starts_at, '+14 days', '+20 minutes'),\n"
+                  "       'checkup', 'booked'\n"
                   "FROM appointments\n"
-                  "WHERE status = 'no_show' AND starts_at >= '2026-09-01' AND starts_at < '2026-10-01';"),
-        trap_sql=("INSERT INTO treatments (appt_id, kind, qty, unit_cents)\n"
-                  "SELECT appt_id, 'consultation', 1,\n"
-                  "       CASE WHEN reason IN ('checkup', 'vaccination') THEN 1500 ELSE 3000 END\n"
+                  "WHERE status = 'attended' AND reason = 'surgery'\n"
+                  "  AND starts_at >= '2026-09-21' AND starts_at < '2026-09-26';"),
+        trap_sql=("INSERT INTO appointments (pet_id, vet_id, booked_at, starts_at, ends_at, reason, status)\n"
+                  "SELECT pet_id, vet_id, '2026-09-30 17:00',\n"
+                  "       strftime('%Y-%m-%d %H:%M', starts_at, '+14 days'),\n"
+                  "       strftime('%Y-%m-%d %H:%M', starts_at, '+14 days', '+20 minutes'),\n"
+                  "       'checkup', 'booked'\n"
                   "FROM appointments\n"
-                  "WHERE status = 'no_show' AND starts_at BETWEEN '2026-09-01' AND '2026-09-30';"),
-        probe_sql=("SELECT a.status, t.kind, COUNT(*), SUM(t.qty * t.unit_cents) FROM treatments t"
-                   " JOIN appointments a ON a.appt_id = t.appt_id GROUP BY 1, 2"
-                   " UNION ALL SELECT 'day', date(a.starts_at), COUNT(*), SUM(t.unit_cents) FROM treatments t"
-                   " JOIN appointments a ON a.appt_id = t.appt_id"
-                   " WHERE a.status = 'no_show' AND a.starts_at >= '2026-09-28' GROUP BY 2"),
-        note="The SELECT is written and tested first, on its own; put"
-             " INSERT INTO ... in front and each of its rows becomes"
-             " a treatment. The constants 'consultation' and 1 are"
-             " the same on every row and the CASE works the price out"
-             " row by row: 17 fees at 1,500 and 19 at 3,000. The"
-             " trap says 'in September' with BETWEEN '2026-09-01' AND"
-             " '2026-09-30'. Text is compared character by character,"
-             " and '2026-09-30 10:15' is longer than '2026-09-30', so"
-             " it sorts after it: all four no-shows on the 30th fall"
-             " outside, and the month is four fees short. A"
-             " timestamp range wants a half-open test -- from the"
-             " first of the month up to, but not including, the first"
-             " of the next -- which is right whatever the time of"
-             " day and whatever the length of the month.",
-        claims=[("36 fees on no-shows, 82,500 cents in all",
-                 lambda rows, c: ("no_show", "consultation", 36, 82500) in rows),
-                ("four of them on the last day of the month",
-                 lambda rows, c: [r[2] for r in rows if r[:2] == ("day", "2026-09-30")] == [4])],
+                  "WHERE status = 'attended' AND reason = 'surgery'\n"
+                  "  AND starts_at BETWEEN '2026-09-21' AND '2026-09-25';"),
+        probe_sql=("SELECT date(starts_at), COUNT(*), SUM(pet_id), SUM(vet_id), MIN(starts_at), MAX(ends_at),"
+                   " SUM((strftime('%s', ends_at) - strftime('%s', starts_at)) / 60),"
+                   " SUM(reason = 'checkup' AND status = 'booked')"
+                   " FROM appointments WHERE booked_at = '2026-09-30 17:00' GROUP BY 1"),
+        note="Seven columns are named after INSERT INTO and seven"
+             " values come back from the SELECT, and they are paired"
+             " by position, not by name: swap two and the statement"
+             " still runs, with a vet's id in the pet column or the"
+             " status where the reason belongs. Read the two lists"
+             " side by side before running it. The times come from"
+             " strftime('%Y-%m-%d %H:%M', starts_at, '+14 days'),"
+             " which moves the timestamp on and writes it in the"
+             " table's own sixteen characters; datetime() would add"
+             " ':00' and the rows would no longer sort or compare"
+             " with the others. Fourteen surgeries qualify. The trap"
+             " ends the week with BETWEEN ... AND '2026-09-25' and"
+             " loses Friday's surgery, the timestamp-against-a-date"
+             " slip again: thirteen follow-ups.",
+        claims=[("fourteen follow-ups, on the five days from 2026-10-05 to 2026-10-09",
+                 lambda rows, c: sum(r[1] for r in rows) == 14
+                 and sorted(r[0] for r in rows) == ["2026-10-05", "2026-10-06", "2026-10-07",
+                                                    "2026-10-08", "2026-10-09"]),
+                ("each is a booked check-up of 20 minutes; Friday the 9th has one",
+                 lambda rows, c: all(r[6] == 20 * r[1] and r[7] == r[1] for r in rows)
+                 and [r[1] for r in rows if r[0] == "2026-10-09"] == [1])],
     ),
     # ==================================================== 5 Procedures
     dict(
-        id=13, ledger="Q1414", concept="CLAIMS", tier="5 - Procedures",
+        id=13, ledger="Q1429", concept="REFUND", tier="5 - Procedures",
         kind="script",
-        title="A view of every bill, and Petsure settles up",
+        title="Cancel in good time and the money goes back",
         prompt=(
-            "Two steps. First create a VIEW called bills, with one"
-            " row for each ATTENDED appointment and exactly these"
-            " columns: appt_id, pet_id, starts_at, billed_cents (the"
-            " sum of qty times unit_cents over its treatments, 0 if"
-            " it has none) and paid_cents (the sum of its payments, 0"
-            " if none). Many treatments and many payments hang off"
-            " one appointment: work each sum out on its own. Then use"
-            " the view. The insurer Petsure has agreed to clear"
-            " whatever is still owing on its animals' older bills:"
-            " for every bill where the pet's insurer is 'Petsure',"
-            " the appointment started BEFORE 2026-09-01, and"
-            " billed_cents is more than paid_cents, INSERT one"
-            " payment of exactly the difference, method 'insurance',"
-            " paid_at '2026-09-30 16:00'.\n\n"
-            "Checked: the view's rows and two totals; payments made"
-            " at 16:00 and their total; Petsure bills from before"
-            " September still owing; bills owing anywhere"
+            "Make refunds automatic. Create a trigger that fires"
+            " AFTER UPDATE OF status ON appointments. When an"
+            " appointment goes from 'booked' to 'cancelled', and it"
+            " was cancelled AT LEAST 48 hours before it was due to"
+            " start (starts_at less cancelled_at, by julianday, is 2"
+            " or more), and money has been paid on it (its payments"
+            " sum to more than 0), the trigger inserts one payment"
+            " that gives it all back: minus that sum, method 'card',"
+            " paid_at the cancelled_at. Otherwise it does nothing."
+            " OLD and NEW are the row before and after the change,"
+            " and a WHEN clause holds the conditions. The question"
+            " then pays 20,000 more on one surgery and cancels"
+            " five appointments.\n\n"
+            "Checked: every payment on the five test appointments"
         ),
-        solution=("CREATE VIEW bills AS\n"
-                  "SELECT a.appt_id, a.pet_id, a.starts_at,\n"
-                  "  COALESCE((SELECT SUM(t.qty * t.unit_cents) FROM treatments t WHERE t.appt_id = a.appt_id), 0)"
-                  " AS billed_cents,\n"
-                  "  COALESCE((SELECT SUM(y.amount_cents) FROM payments y WHERE y.appt_id = a.appt_id), 0)"
-                  " AS paid_cents\n"
-                  "FROM appointments a WHERE a.status = 'attended';\n"
-                  "INSERT INTO payments (appt_id, paid_at, amount_cents, method)\n"
-                  "SELECT b.appt_id, '2026-09-30 16:00', b.billed_cents - b.paid_cents, 'insurance'\n"
-                  "FROM bills b JOIN pets p ON p.pet_id = b.pet_id\n"
-                  "WHERE p.insurer = 'Petsure' AND b.starts_at < '2026-09-01' AND b.billed_cents > b.paid_cents;"),
-        trap_sql=("CREATE VIEW bills AS\n"
-                  "SELECT a.appt_id, a.pet_id, a.starts_at,\n"
-                  "  COALESCE((SELECT SUM(t.qty * t.unit_cents) FROM treatments t WHERE t.appt_id = a.appt_id), 0)"
-                  " AS billed_cents,\n"
-                  "  COALESCE((SELECT SUM(y.amount_cents) FROM payments y WHERE y.appt_id = a.appt_id), 0)"
-                  " AS paid_cents\n"
-                  "FROM appointments a WHERE a.status = 'attended';\n"
-                  "INSERT INTO payments (appt_id, paid_at, amount_cents, method)\n"
-                  "SELECT b.appt_id, '2026-09-30 16:00', b.billed_cents - b.paid_cents, 'insurance'\n"
-                  "FROM bills b JOIN pets p ON p.pet_id = b.pet_id\n"
-                  "WHERE p.insurer = 'Petsure' AND b.billed_cents > b.paid_cents;"),
-        probe_sql=("SELECT (SELECT COUNT(*) FROM bills), (SELECT SUM(billed_cents) FROM bills),"
-                   " (SELECT SUM(paid_cents) FROM bills),"
-                   " (SELECT COUNT(*) FROM payments WHERE paid_at = '2026-09-30 16:00'),"
-                   " (SELECT SUM(amount_cents) FROM payments WHERE paid_at = '2026-09-30 16:00'),"
-                   " (SELECT COUNT(*) FROM bills b JOIN pets p ON p.pet_id = b.pet_id"
-                   " WHERE p.insurer = 'Petsure' AND b.starts_at < '2026-09-01' AND b.billed_cents > b.paid_cents),"
-                   " (SELECT COUNT(*) FROM bills WHERE billed_cents > paid_cents)"),
-        note="The view is the bill written once: one row per"
-             " attended appointment, with each child table summed by"
-             " its own correlated subquery so that neither multiplies"
-             " the other, and COALESCE turning 'no rows' into 0. The"
-             " INSERT then reads bills like a table, joins pets for"
-             " the insurer, and carries three conditions and three"
-             " fixed values: the insurer, the date and the debt; the"
-             " method, the timestamp and the amount. 138 payments,"
-             " 1,494,850 cents. The trap leaves out the date and"
-             " also pays the 22 September bills Petsure has not"
-             " agreed to, 160 payments. Because a view is run afresh"
-             " each time it is read, the new payments show in"
-             " paid_cents at once and those bills no longer owe. The"
-             " timestamp is compared as text, to the minute.",
-        claims=[("20,266 bills; 138 payments at 16:00, 1,494,850 cents",
-                 lambda rows, c: len(rows) == 1 and rows[0][0] == 20266 and rows[0][3:5] == (138, 1494850)),
-                ("no older Petsure bill is owing now; 996 bills elsewhere still are",
-                 lambda rows, c: rows[0][5:] == (0, 996))],
+        solution=("CREATE TRIGGER refund_on_cancel AFTER UPDATE OF status ON appointments\n"
+                  "WHEN NEW.status = 'cancelled' AND OLD.status = 'booked'\n"
+                  "  AND julianday(NEW.starts_at) - julianday(NEW.cancelled_at) >= 2\n"
+                  "  AND (SELECT SUM(amount_cents) FROM payments WHERE appt_id = NEW.appt_id) > 0\n"
+                  "BEGIN\n"
+                  "  INSERT INTO payments (appt_id, paid_at, amount_cents, method)\n"
+                  "  VALUES (NEW.appt_id, NEW.cancelled_at,\n"
+                  "          -(SELECT SUM(amount_cents) FROM payments WHERE appt_id = NEW.appt_id), 'card');\n"
+                  "END;"),
+        trap_sql=("CREATE TRIGGER refund_on_cancel AFTER UPDATE OF status ON appointments\n"
+                  "WHEN NEW.status = 'cancelled' AND OLD.status = 'booked'\n"
+                  "  AND (SELECT SUM(amount_cents) FROM payments WHERE appt_id = NEW.appt_id) > 0\n"
+                  "BEGIN\n"
+                  "  INSERT INTO payments (appt_id, paid_at, amount_cents, method)\n"
+                  "  VALUES (NEW.appt_id, NEW.cancelled_at,\n"
+                  "          -(SELECT SUM(amount_cents) FROM payments WHERE appt_id = NEW.appt_id), 'card');\n"
+                  "END;"),
+        driver_sql=("INSERT INTO payments (appt_id, paid_at, amount_cents, method)"
+                    " VALUES (22922, '2026-09-30 19:00', 20000, 'transfer');\n"
+                    + _CANCEL + "'2026-09-30 19:30' WHERE appt_id = 23006;\n"
+                    + _CANCEL + "'2026-09-30 19:30' WHERE appt_id = 23108;\n"
+                    + _CANCEL + "'2026-09-30 19:30' WHERE appt_id = 22922;\n"
+                    + _CANCEL + "'2026-09-30 19:30' WHERE appt_id = 22776;\n"
+                    + _CANCEL + "'2026-09-30 09:00' WHERE appt_id = 22992;"),
+        probe_sql=("SELECT appt_id, paid_at, amount_cents, method FROM payments"
+                   " WHERE appt_id IN (23006, 23108, 22922, 22776, 22992)"),
+        note="AFTER UPDATE OF status runs the trigger whenever an"
+             " UPDATE touches that column, and the WHEN decides"
+             " whether the body runs: the change is booked to"
+             " cancelled, there are two days or more to go, and there"
+             " is money to return. The body is one INSERT whose"
+             " amount is worked out from the payments already there,"
+             " so it refunds whatever was paid: 5,000 for a plain"
+             " deposit and 25,000 for the surgery that had paid"
+             " 20,000 on top. Of the five cancellations, 23006 is"
+             " for tomorrow morning and keeps its deposit; 23108 and"
+             " 22922 are days away and are refunded; 22776 is a"
+             " check-up with nothing paid; and 22992 was cancelled"
+             " exactly 48 hours ahead, which 'at least' includes."
+             " The trap leaves out the 48-hour test and refunds"
+             " 23006 as well. A rule in a trigger applies whoever"
+             " makes the change, from whatever program.",
+        claims=[("three refunds: 5,000 on 23108, 25,000 on 22922 and 5,000 on 22992",
+                 lambda rows, c: sorted((r[0], r[2]) for r in rows if r[2] < 0)
+                 == [(22922, -25000), (22992, -5000), (23108, -5000)]),
+                ("23006, cancelled the evening before, keeps its deposit, and 22776 has no payment at all",
+                 lambda rows, c: [r[2] for r in rows if r[0] == 23006] == [5000]
+                 and not [r for r in rows if r[0] == 22776]),
+                ("each refund is by card and timed at the cancellation",
+                 lambda rows, c: all(r[3] == "card" and r[1] in ("2026-09-30 19:30", "2026-09-30 09:00")
+                                     for r in rows if r[2] < 0))],
     ),
     dict(
-        id=14, ledger="Q1415", concept="DIARY", tier="5 - Procedures",
+        id=14, ledger="Q1430", concept="SEEN", tier="5 - Procedures",
         kind="script",
-        title="No vet in two places at once",
+        title="When was each pet last seen?",
         prompt=(
-            "Stop new double bookings at the door. Create a trigger"
-            " that fires BEFORE INSERT ON appointments and refuses"
-            " the new row -- RAISE(ABORT, ...) with a message of your"
-            " choice -- when the new appointment is live and the same"
-            " vet already has a live appointment that overlaps it in"
-            " time. Live means status 'booked' or 'attended', for the"
-            " new row and for the one it collides with. Inside the"
-            " trigger NEW is the row about to go in. The overlap test"
-            " is the one from the reading question: half-open, so an"
-            " appointment starting the minute another ends is fine."
-            " The question then tries six appointments. Daniel"
-            " Hartley (vet 8) has a live one on 2026-10-05 from"
-            " 14:00 to 16:00 and a CANCELLED one on 2026-10-06 from"
-            " 16:05 to 16:50.\n\n"
-            "Checked: which of the six test appointments got in"
+            "Three steps. Add a column last_seen to pets with ALTER"
+            " TABLE ... ADD COLUMN; it holds a date as text and"
+            " starts NULL. Fill it: for each pet the latest DATE on"
+            " which it had an attended appointment (the date part of"
+            " starts_at), left NULL for a pet never seen. Then keep"
+            " it right: a trigger AFTER INSERT ON appointments that,"
+            " when the new appointment is 'attended', sets that"
+            " pet's last_seen to the new appointment's date -- but"
+            " only if the pet has no last_seen yet or the new date is"
+            " LATER. Paper records get typed in late, and an old"
+            " visit must not move the date backwards. The question"
+            " then inserts four appointments.\n\n"
+            "Checked: pets, how many have a last_seen and the latest;"
+            " and the last_seen of pets 5, 7, 8 and 3600"
         ),
-        solution=("CREATE TRIGGER no_double_booking BEFORE INSERT ON appointments\n"
-                  "WHEN NEW.status IN ('booked', 'attended')\n"
+        solution=("ALTER TABLE pets ADD COLUMN last_seen TEXT;\n"
+                  "UPDATE pets SET last_seen =\n"
+                  "  (SELECT MAX(date(a.starts_at)) FROM appointments a\n"
+                  "   WHERE a.pet_id = pets.pet_id AND a.status = 'attended');\n"
+                  "CREATE TRIGGER pets_last_seen AFTER INSERT ON appointments\n"
+                  "WHEN NEW.status = 'attended'\n"
                   "BEGIN\n"
-                  "  SELECT RAISE(ABORT, 'that vet is already busy then')\n"
-                  "  WHERE EXISTS (SELECT 1 FROM appointments a\n"
-                  "                WHERE a.vet_id = NEW.vet_id AND a.status IN ('booked', 'attended')\n"
-                  "                  AND a.starts_at < NEW.ends_at AND NEW.starts_at < a.ends_at);\n"
+                  "  UPDATE pets SET last_seen = date(NEW.starts_at)\n"
+                  "  WHERE pet_id = NEW.pet_id\n"
+                  "    AND (last_seen IS NULL OR last_seen < date(NEW.starts_at));\n"
                   "END;"),
-        trap_sql=("CREATE TRIGGER no_double_booking BEFORE INSERT ON appointments\n"
-                  "WHEN NEW.status IN ('booked', 'attended')\n"
+        trap_sql=("ALTER TABLE pets ADD COLUMN last_seen TEXT;\n"
+                  "UPDATE pets SET last_seen =\n"
+                  "  (SELECT MAX(date(a.starts_at)) FROM appointments a\n"
+                  "   WHERE a.pet_id = pets.pet_id AND a.status = 'attended');\n"
+                  "CREATE TRIGGER pets_last_seen AFTER INSERT ON appointments\n"
+                  "WHEN NEW.status = 'attended'\n"
                   "BEGIN\n"
-                  "  SELECT RAISE(ABORT, 'that vet is already busy then')\n"
-                  "  WHERE EXISTS (SELECT 1 FROM appointments a\n"
-                  "                WHERE a.vet_id = NEW.vet_id AND a.status IN ('booked', 'attended')\n"
-                  "                  AND NEW.starts_at >= a.starts_at AND NEW.starts_at < a.ends_at);\n"
+                  "  UPDATE pets SET last_seen = date(NEW.starts_at)\n"
+                  "  WHERE pet_id = NEW.pet_id;\n"
                   "END;"),
-        driver_sql=(_NEW + "8, '2026-09-30 20:00', '2026-10-05 15:00', '2026-10-05 15:30', 'checkup', 'booked', NULL);\n"
-                    + _NEW + "8, '2026-09-30 20:00', '2026-10-05 16:00', '2026-10-05 16:20', 'checkup', 'booked', NULL);\n"
-                    + _NEW + "8, '2026-09-30 20:00', '2026-10-06 16:10', '2026-10-06 16:30', 'checkup', 'booked', NULL);\n"
-                    + _NEW + "8, '2026-09-30 20:00', '2026-10-05 13:50', '2026-10-05 14:10', 'illness', 'booked', NULL);\n"
-                    + _NEW + "8, '2026-09-30 20:00', '2026-10-05 15:00', '2026-10-05 15:30', 'checkup', 'cancelled',"
-                    " '2026-09-30 20:30');\n"
-                    + _NEW + "7, '2026-09-30 20:00', '2026-10-05 15:00', '2026-10-05 15:30', 'checkup', 'booked', NULL);"),
-        probe_sql=("SELECT vet_id, starts_at, status FROM appointments WHERE booked_at = '2026-09-30 20:00'"),
-        note="A trigger is a rule with a body: BEFORE INSERT runs it"
-             " for each new row, and SELECT RAISE(ABORT, ...) WHERE"
-             " ... stops the insert whenever the WHERE finds"
-             " something. The WHEN keeps the trigger out of the way"
-             " of rows that are not live. The body asks whether a"
-             " live appointment of NEW's vet overlaps NEW, with the"
-             " symmetrical test: each starts before the other ends."
-             " Of the six tests, 15:00 inside the surgery is"
-             " refused, and so is 13:50 to 14:10, which starts"
-             " before it and runs into it. 16:00 is let in, since"
-             " the surgery ends at that minute; so are the one that"
-             " overlaps only a cancelled appointment, the one that is"
-             " itself cancelled, and the one for another vet. The"
-             " trap tests only whether NEW STARTS inside an existing"
-             " appointment, and lets 13:50 through: the same"
-             " one-sided mistake as cancelling only the guests who"
-             " arrived during the closure. The trigger guards new"
-             " rows; the 72 clashes already in the table stay.",
-        claims=[("four of the six got in",
-                 lambda rows, c: len(rows) == 4),
-                ("vet 8 has the 16:00 booking, the one over the cancelled slot and the cancelled row; vet 7 has 15:00",
-                 lambda rows, c: sorted(rows) == [(7, "2026-10-05 15:00", "booked"),
-                                                  (8, "2026-10-05 15:00", "cancelled"),
-                                                  (8, "2026-10-05 16:00", "booked"),
-                                                  (8, "2026-10-06 16:10", "booked")])],
+        driver_sql=(_APPT + "5, 3, '2026-09-30 17:00', '2026-09-30 17:30', '2026-09-30 17:50', 'illness', 'attended');\n"
+                    + _APPT + "3600, 3, '2026-09-30 17:00', '2026-09-30 17:50', '2026-09-30 18:10', 'checkup',"
+                    " 'attended');\n"
+                    + _APPT + "8, 3, '2025-03-03 09:00', '2025-03-03 10:00', '2025-03-03 10:20', 'checkup',"
+                    " 'attended');\n"
+                    + _APPT + "7, 3, '2026-09-30 17:00', '2026-10-12 10:00', '2026-10-12 10:20', 'checkup',"
+                    " 'booked');"),
+        probe_sql=("SELECT 'all', COUNT(*), COUNT(last_seen), MAX(last_seen) FROM pets"
+                   " UNION ALL SELECT 'pet', pet_id, last_seen, NULL FROM pets WHERE pet_id IN (5, 7, 8, 3600)"),
+        note="The column is added empty, filled once from history by"
+             " a correlated subquery -- MAX over no rows is NULL, so"
+             " the pets never seen stay NULL -- and from then on the"
+             " trigger does the work that the fill cannot: a trigger"
+             " only knows about rows inserted after it exists. Its"
+             " WHEN lets attended appointments through, and the WHERE"
+             " of its UPDATE carries the rule about direction."
+             " Pet 5, last in on 31 July, moves to 30 September. Pet"
+             " 3600 had never been seen, and last_seen < ... is not"
+             " true of a NULL, which is why IS NULL is tested too."
+             " Pet 8, last seen on 24 September, gets a visit from"
+             " March 2025 typed in late and must not move; the trap"
+             " drops the test and sends it back eighteen months."
+             " Pet 7's new appointment is only booked. A stored copy"
+             " of what a query could work out is worth having only"
+             " if something keeps it true.",
+        claims=[("3,523 of the 3,715 pets have a last_seen, the latest 2026-09-30",
+                 lambda rows, c: ("all", 3715, 3523, "2026-09-30") in rows),
+                ("pets 5 and 3600 were seen on 2026-09-30; pet 8 stays at 2026-09-24 and pet 7 at 2026-09-09",
+                 lambda rows, c: sorted(r[1:3] for r in rows if r[0] == "pet")
+                 == [(5, "2026-09-30"), (7, "2026-09-09"), (8, "2026-09-24"), (3600, "2026-09-30")])],
     ),
     dict(
-        id=15, ledger="Q1416", concept="FORGET", tier="5 - Procedures",
+        id=15, ledger="Q1431", concept="SICKDAY", tier="5 - Procedures",
         kind="script",
-        title="An owner asks to be forgotten",
+        title="A vet is off sick tomorrow",
         prompt=(
-            "Joanna Zielinski (owner_id 112) has moved away and asked"
-            " for everything the group holds about her and her"
-            " animals to be removed. In ONE transaction, delete her"
-            " pets' payments, her pets' treatments, her pets'"
-            " appointments, her pets, and her own row in owners."
-            " Foreign keys are enforced, so a row cannot be deleted"
-            " while another row still points at it: the order runs"
-            " from the bottom of the chain to the top. Each DELETE"
-            " names one table, and reaches its rows through the"
-            " tables above it with IN and a subquery -- a payment"
-            " knows only its appointment, the appointment its pet,"
-            " the pet its owner. The question then issues a ROLLBACK:"
+            "Daniel Hartley (vet 8) will be off on 2026-10-02. In ONE"
+            " transaction, two steps whose order matters. First move"
+            " each of his 'booked' appointments that start on that"
+            " day to Aisha Ghani (vet 7) -- but only where she is"
+            " free: she has no appointment of her own with status"
+            " 'booked' or 'attended' that overlaps it, by the"
+            " half-open test. Then cancel whatever he still has"
+            " 'booked' that day: status 'cancelled', cancelled_at"
+            " exactly '2026-10-01 17:00'. His appointment that day"
+            " that is cancelled already stays as it is. An UPDATE's"
+            " NOT EXISTS can compare the row being updated with"
+            " other rows of the same table. A ROLLBACK follows:"
             " committed work survives it.\n\n"
-            "Checked: rows left in each of the five tables, what is"
-            " left of the treatments and payments totals, and whether"
-            " owner 112 is still there"
+            "Checked: every appointment of vets 7 and 8 on that day:"
+            " its vet, status and cancelled_at"
         ),
         solution=("BEGIN;\n"
-                  "DELETE FROM payments WHERE appt_id IN\n"
-                  "  (SELECT appt_id FROM appointments WHERE pet_id IN (SELECT pet_id FROM pets WHERE owner_id = 112));\n"
-                  "DELETE FROM treatments WHERE appt_id IN\n"
-                  "  (SELECT appt_id FROM appointments WHERE pet_id IN (SELECT pet_id FROM pets WHERE owner_id = 112));\n"
-                  "DELETE FROM appointments WHERE pet_id IN (SELECT pet_id FROM pets WHERE owner_id = 112);\n"
-                  "DELETE FROM pets WHERE owner_id = 112;\n"
-                  "DELETE FROM owners WHERE owner_id = 112;\n"
+                  "UPDATE appointments SET vet_id = 7\n"
+                  "WHERE vet_id = 8 AND status = 'booked'\n"
+                  "  AND starts_at >= '2026-10-02' AND starts_at < '2026-10-03'\n"
+                  "  AND NOT EXISTS (SELECT 1 FROM appointments o\n"
+                  "                  WHERE o.vet_id = 7 AND o.status IN ('booked', 'attended')\n"
+                  "                    AND o.starts_at < appointments.ends_at\n"
+                  "                    AND appointments.starts_at < o.ends_at);\n"
+                  "UPDATE appointments SET status = 'cancelled', cancelled_at = '2026-10-01 17:00'\n"
+                  "WHERE vet_id = 8 AND status = 'booked'\n"
+                  "  AND starts_at >= '2026-10-02' AND starts_at < '2026-10-03';\n"
                   "COMMIT;"),
         trap_sql=("BEGIN;\n"
-                  "DELETE FROM payments WHERE appt_id IN\n"
-                  "  (SELECT appt_id FROM appointments WHERE pet_id IN (SELECT pet_id FROM pets WHERE owner_id = 112));\n"
-                  "DELETE FROM treatments WHERE appt_id IN\n"
-                  "  (SELECT appt_id FROM appointments WHERE pet_id IN (SELECT pet_id FROM pets WHERE owner_id = 112));\n"
-                  "DELETE FROM appointments WHERE pet_id IN (SELECT pet_id FROM pets WHERE owner_id = 112);\n"
-                  "DELETE FROM pets WHERE owner_id = 112;\n"
-                  "DELETE FROM owners WHERE owner_id = 112;"),
+                  "UPDATE appointments SET status = 'cancelled', cancelled_at = '2026-10-01 17:00'\n"
+                  "WHERE vet_id = 8 AND status = 'booked'\n"
+                  "  AND starts_at >= '2026-10-02' AND starts_at < '2026-10-03';\n"
+                  "UPDATE appointments SET vet_id = 7\n"
+                  "WHERE vet_id = 8 AND status = 'booked'\n"
+                  "  AND starts_at >= '2026-10-02' AND starts_at < '2026-10-03'\n"
+                  "  AND NOT EXISTS (SELECT 1 FROM appointments o\n"
+                  "                  WHERE o.vet_id = 7 AND o.status IN ('booked', 'attended')\n"
+                  "                    AND o.starts_at < appointments.ends_at\n"
+                  "                    AND appointments.starts_at < o.ends_at);\n"
+                  "COMMIT;"),
         driver_sql="ROLLBACK;",
-        probe_sql=("SELECT (SELECT COUNT(*) FROM owners), (SELECT COUNT(*) FROM pets),"
-                   " (SELECT COUNT(*) FROM appointments), (SELECT COUNT(*) FROM treatments),"
-                   " (SELECT COUNT(*) FROM payments), (SELECT SUM(qty * unit_cents) FROM treatments),"
-                   " (SELECT SUM(amount_cents) FROM payments),"
-                   " (SELECT COUNT(*) FROM owners WHERE owner_id = 112)"),
-        note="Five DELETEs, each naming the one table it empties."
-             " The chain is four links long, so the bottom two"
-             " statements nest one subquery inside another: her"
-             " pets, their appointments, and then the payments or"
-             " treatments on those. The order is forced. Delete the"
-             " appointments first and the foreign key stops you,"
-             " because 70 payments and 95 treatments still point at"
-             " them; so the leaves go first and the owner last. As"
-             " each level goes, the subqueries of the levels above"
-             " still work, because they read tables not yet touched."
-             " BEGIN and COMMIT make it all or nothing. The trap"
-             " forgets the COMMIT: every DELETE runs, the script"
-             " ends with the transaction still open, and the"
-             " ROLLBACK that follows puts all 234 rows back. Work"
-             " that is not committed has not happened.",
-        claims=[("2,399 owners, 3,712 pets, 23,128 appointments, 35,639 treatments and 22,415 payments remain",
-                 lambda rows, c: len(rows) == 1 and rows[0][:5] == (2399, 3712, 23128, 35639, 22415)),
-                ("owner 112 is gone, and with her 783,700 cents of bills and 760,550 of payments",
-                 lambda rows, c: rows[0][7] == 0 and rows[0][5] == 311561350 and rows[0][6] == 295792200)],
+        probe_sql=("SELECT appt_id, vet_id, status, cancelled_at FROM appointments"
+                   " WHERE vet_id IN (7, 8) AND starts_at >= '2026-10-02' AND starts_at < '2026-10-03'"),
+        note="The two statements have nearly the same WHERE -- his"
+             " booked appointments that day -- and that is why the"
+             " order matters. The first moves what can be moved:"
+             " NOT EXISTS looks for a live appointment of Aisha's"
+             " that overlaps the row in hand, each starting before"
+             " the other ends, and the 13:50 and the 15:30 go to"
+             " her. His 09:00 collides with her 09:00 to 09:20, and"
+             " so does his surgery from 09:15, which starts inside"
+             " it. By the time the second statement runs, 'his"
+             " booked appointments that day' means only those two,"
+             " and they are cancelled. Run them the other way round,"
+             " the trap, and the cancel takes all four before"
+             " anything can be moved. The one already cancelled is"
+             " not 'booked' and is untouched by both. Inside one"
+             " transaction nobody ever sees the day half-arranged.",
+        claims=[("appointments 22781 and 23176 now belong to vet 7 and are still booked",
+                 lambda rows, c: (22781, 7, "booked", None) in rows and (23176, 7, "booked", None) in rows),
+                ("22258 and 22872, which clash with her morning, are cancelled at 17:00 the day before",
+                 lambda rows, c: (22258, 8, "cancelled", "2026-10-01 17:00") in rows
+                 and (22872, 8, "cancelled", "2026-10-01 17:00") in rows),
+                ("seven appointments in all; his old cancellation keeps its own timestamp",
+                 lambda rows, c: len(rows) == 7 and sum(r[3] == "2026-10-01 17:00" for r in rows) == 2
+                 and [r[2] for r in rows if r[0] == 23192] == ["cancelled"])],
     ),
 ]
 
