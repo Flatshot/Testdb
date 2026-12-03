@@ -1,24 +1,21 @@
 # SQL and Python practice exercises
 
-Thirty questions in two tabs. **Fifteen SQL** on a NEW schema, a small group of
-veterinary clinics, which replaces the hotels. About half the questions go back
-to what the hotel sets found hard, on tables that have to be learnt afresh: a
-table joined to itself, two ranges that overlap (now times of day), a test on a
-whole group in HAVING, a DELETE aimed at the table the rows are really in, and
-carrying every condition a task states into the statement, down to the exact
-value. The rest introduce the new tables with other tools: a recursive CTE, NOT
-EXISTS, LAG, a sum of quantity times price, two sums joined with an outer join,
-timestamps as seconds. Two tools per question, with the tiers named by task.
-Nine read the data and **six change it**: three single statements and three
-procedures of several steps. The prompts name the tool but do not write the
-statement. **Fifteen Python** at the easy level of the last fifteen sets:
-everyday tasks over plain lists and strings, now in a vet's terms, with no
-maths, no dicts and nothing to import.
+Thirty questions in two tabs. **Fifteen SQL** on the vet-clinic schema, the
+second set on it. Ten questions use a tool these tables have not met: a ranking
+window, an outer join kept for its empty side, COUNT of a column with a
+percentage, GROUP_CONCAT, CASE bands, a running total, a swap by CASE, an
+upsert, an AFTER UPDATE trigger, and ALTER TABLE with a trigger behind it. Five
+return to what the first set needed hints on, in a new task: the order of the
+columns in an INSERT ... SELECT, closing BOTH ends of a range of timestamps, the
+overlap of two ranges, and a total tested in HAVING. Two tools per question,
+with the tiers named by task. Nine read the data and **six change it**: three
+single statements and three procedures of several steps. The prompts name the
+tool but do not write the statement. **Fifteen Python** at the easy level of the
+last sixteen sets: everyday tasks over plain lists and strings in a vet's terms,
+with no maths, no dicts and nothing to import.
 
-**The database has changed**: the hotel tables are gone and seven new ones are
-in their place. If the app says the database is from an earlier schema and
-offers to re-seed when it starts, accept; from a terminal it is `python
-seed.py`.
+**The database is the one the last set used.** If the app offers to re-seed when
+it starts, accept; from a terminal it is `python seed.py`.
 
 | Stage | SQL questions |
 |---|---|
@@ -30,9 +27,9 @@ seed.py`.
 
 | Stage | Python questions |
 |---|---|
-| 1 - Numbers at the surgery | 1-5 |
-| 2 - Words on the record | 6-10 |
-| 3 - Lists in the diary | 11-15 |
+| 1 - Counting and money | 1-5 |
+| 2 - Text on the screen | 6-10 |
+| 3 - Lists and rows | 11-15 |
 
 ## The schema
 
@@ -91,12 +88,11 @@ side of it to stand on.
 
 ## The writable stage
 
-Questions 10 to 15 change the data. 10 to 12 are one statement each: a DELETE,
-an UPDATE and an INSERT. 13 to 15 are **procedures**. SQLite has no CREATE
-PROCEDURE, variables, loops or TRY/CATCH; what it has instead is the view, which
-is a query stored under a name, the trigger body, which is stored in the
-database and runs when something calls it, and the transaction, whose steps all
-happen or none do.
+Questions 10 to 15 change the data. 10 to 12 are one statement each: an UPDATE
+and two INSERTs. 13 to 15 are **procedures**. SQLite has no CREATE PROCEDURE,
+variables, loops or TRY/CATCH; what it has instead is the trigger body, which is
+stored in the database and runs when something calls it, the script whose steps
+depend on each other, and the transaction, whose steps all happen or none do.
 
 **How they run.** Press Run and your script executes, statement by statement, in
 a private in-memory copy of the database. Nothing you write can reach the real
@@ -114,78 +110,79 @@ complete statement, so `BEGIN;` and `COMMIT;` get lines of their own. A
 statement may run over several lines, and a CREATE TRIGGER, with the semicolons
 inside its body, is kept whole.
 
-**Transactions.** `BEGIN;` opens one and `COMMIT;` makes everything since
-permanent. The sandbox does not commit for you. After a script that creates a
-view or a trigger, a second Run fails because the first one's is still there:
-press Reset. The same goes for a script that stopped half-way with its
-transaction open.
+**Run it twice and it fails.** After a script that adds a column or creates a
+trigger, a second Run stops because the first one's is still there: press Reset.
+The same goes for a script that stopped half-way with its transaction open.
+`BEGIN;` opens a transaction and `COMMIT;` makes everything since permanent; the
+sandbox does not commit for you.
 
-**Before a DELETE or an UPDATE, run its WHERE as a SELECT COUNT(*).** The
-figures to expect are in the list below: 5 treatments in question 10, 7
-appointments in question 11, 36 no-shows in question 12.
+**Before an INSERT ... SELECT, run the SELECT on its own.** The columns of its
+result are matched to the columns named after INSERT INTO by position, so read
+the two lists side by side. Before an UPDATE, run its WHERE as a SELECT
+COUNT(*): 103 pets change in question 10, and 14 surgeries qualify in question
+12.
 
-**Driver statements.** Question 14 inserts six appointments *after* your script,
-all with a booked_at of '2026-09-30 20:00'. Five are for Daniel Hartley (vet 8),
-who has a live appointment on 2026-10-05 from 14:00 to 16:00 and a cancelled one
-on 2026-10-06 from 16:05 to 16:50: 15:00 to 15:30 on the 5th, 16:00 to 16:20 on
-the 5th, 16:10 to 16:30 on the 6th, 13:50 to 14:10 on the 5th, and 15:00 to
-15:30 on the 5th again but with status 'cancelled'. The sixth is 15:00 to 15:30
-on the 5th for another vet. The first and the fourth must be refused. Question
-15 issues a `ROLLBACK`: committed work stands, and a transaction left open is
-undone. Questions 10 to 13 are graded on what your script leaves behind.
+**Driver statements.** Question 13 first adds a payment of 20,000 cents to
+appointment 22922 and then cancels five appointments: 23006 (a surgery the next
+morning), 23108 and 22922 (surgeries days away), 22776 (a check-up with nothing
+paid), all at '2026-09-30 19:30', and 22992 (a surgery at 09:00 on 2 October) at
+'2026-09-30 09:00', exactly 48 hours ahead. Question 14 inserts four
+appointments: attended ones on 2026-09-30 for pet 5 and for pet 3600, which has
+never been seen; an attended one dated 2025-03-03 for pet 8, typed in late; and
+a booked one in October for pet 7. Question 15 issues a `ROLLBACK`: committed
+work stands, and a transaction left open is undone. Questions 10 to 12 are
+graded on what your script leaves behind.
 
 | # | Construct |
 |---|---|
-| 10 | `DELETE FROM treatments WHERE kind = '...' AND appt_id IN (SELECT a.appt_id FROM appointments a JOIN pets p ON ... JOIN owners o ON ... WHERE o.plan = '...' AND a.starts_at >= '...')` |
-| 11 | `UPDATE appointments SET status = 'cancelled', cancelled_at = '...' WHERE status = '...' AND pet_id IN (SELECT pet_id FROM pets WHERE died_on IS NOT NULL)` |
-| 12 | `INSERT INTO treatments (appt_id, kind, qty, unit_cents) SELECT appt_id, '...', 1, CASE WHEN reason IN ('...', '...') THEN ... ELSE ... END FROM appointments WHERE status = '...' AND starts_at >= '...' AND starts_at < '...'` |
-| 13 | `CREATE VIEW bills AS SELECT a.appt_id, a.pet_id, a.starts_at, COALESCE((SELECT SUM(t.qty * t.unit_cents) FROM treatments t WHERE ...), 0) AS billed_cents, COALESCE((SELECT SUM(...) FROM payments ...), 0) AS paid_cents FROM appointments a WHERE ...; INSERT INTO payments (...) SELECT b.appt_id, '...', b.billed_cents - b.paid_cents, '...' FROM bills b JOIN pets p ON ... WHERE ...` |
-| 14 | `CREATE TRIGGER ... BEFORE INSERT ON appointments WHEN NEW.status IN ('...', '...') BEGIN SELECT RAISE(ABORT, '...') WHERE EXISTS (SELECT 1 FROM appointments a WHERE a.vet_id = NEW.vet_id AND a.status IN (...) AND a.starts_at < NEW.ends_at AND NEW.starts_at < a.ends_at); END` |
-| 15 | `BEGIN; DELETE FROM payments WHERE appt_id IN (SELECT appt_id FROM appointments WHERE pet_id IN (SELECT pet_id FROM pets WHERE owner_id = 112)); DELETE FROM treatments WHERE ...; DELETE FROM appointments WHERE ...; DELETE FROM pets WHERE ...; DELETE FROM owners WHERE ...; COMMIT;` |
+| 10 | `UPDATE pets SET insurer = CASE insurer WHEN '...' THEN '...' WHEN '...' THEN '...' ELSE insurer END WHERE owner_id IN (SELECT owner_id FROM owners WHERE town = '...')` |
+| 11 | `INSERT INTO clinics (name, town, opened_on) VALUES ('...', '...', '...'), ('...', '...', '...') ON CONFLICT (name) DO UPDATE SET town = excluded.town` |
+| 12 | `INSERT INTO appointments (pet_id, vet_id, booked_at, starts_at, ends_at, reason, status) SELECT pet_id, vet_id, '...', strftime('%Y-%m-%d %H:%M', starts_at, '+14 days'), strftime('%Y-%m-%d %H:%M', starts_at, '+14 days', '+20 minutes'), '...', '...' FROM appointments WHERE status = '...' AND reason = '...' AND starts_at >= '...' AND starts_at < '...'` |
+| 13 | `CREATE TRIGGER ... AFTER UPDATE OF status ON appointments WHEN NEW.status = '...' AND OLD.status = '...' AND julianday(NEW.starts_at) - julianday(NEW.cancelled_at) >= 2 AND (SELECT SUM(amount_cents) FROM payments WHERE appt_id = NEW.appt_id) > 0 BEGIN INSERT INTO payments (...) VALUES (NEW.appt_id, NEW.cancelled_at, -(SELECT SUM(...) ...), '...'); END` |
+| 14 | `ALTER TABLE pets ADD COLUMN last_seen TEXT; UPDATE pets SET last_seen = (SELECT MAX(date(a.starts_at)) FROM appointments a WHERE a.pet_id = pets.pet_id AND ...); CREATE TRIGGER ... AFTER INSERT ON appointments WHEN NEW.status = '...' BEGIN UPDATE pets SET last_seen = date(NEW.starts_at) WHERE pet_id = NEW.pet_id AND (last_seen IS NULL OR last_seen < date(NEW.starts_at)); END` |
+| 15 | `BEGIN; UPDATE appointments SET vet_id = 7 WHERE vet_id = 8 AND status = '...' AND starts_at >= '...' AND starts_at < '...' AND NOT EXISTS (SELECT 1 FROM appointments o WHERE o.vet_id = 7 AND o.status IN (...) AND o.starts_at < appointments.ends_at AND appointments.starts_at < o.ends_at); UPDATE appointments SET status = '...', cancelled_at = '...' WHERE ...; COMMIT;` |
 
 ## Things the data does on purpose
 
-- **6 clinics and 25 vets.** Mill Lane Vets closed on 2026-04-30 and its three
-  vets left that day; Old Forge Vets opened on 2025-10-01. One vet, Zoe Abbott,
-  has not started yet and has no appointment at all.
-- **Every vet but the six partners reports to another vet**, question 1. The
-  line runs two steps below the partner at the two smallest clinics and three at
-  the other four, Hillcrest among them, question 2.
-- **Appointment ids follow the order of BOOKING, not of the visits.** An
-  appointment made weeks ahead has a lower id than one made on the day, so
-  sorting by appt_id is not sorting by time, question 6.
-- **Cancelled appointments keep their times**, and about half of those slots
-  were given to another animal, so a cancelled appointment often overlaps a live
-  one. Live appointments should not overlap each other, but emergencies are
-  squeezed in: 72 pairs of attended appointments clash. 1,260 times one attended
-  appointment begins the very minute another ends, which is not a clash,
-  question 3.
-- **70 owners have no pet on the books, and 173 pets have never had an
-  appointment.** 93 owners have pets none of which has ever been seen; another
-  27 have one unseen pet and another that has been in, question 4.
-- **108 pets have died.** 76 owners have three or more pets of three or more
-  species; for nine of them that is only true if the dead are counted, question
-  5. Seven dead pets still have an appointment booked, question 11.
-- **A pet is weighed at about three attended visits in four.** Charlie, pet 288,
-  a dog born in May 2025, has fourteen weigh-ins and five other appointments,
-  question 6.
-- **Most quantities are 1, but not all**: medication comes in quantities up to 4
-  and vaccines up to 2, so the sum of unit_cents is about a tenth short of what
-  was billed, question 7. 357 attended appointments were free re-checks with no
-  treatment at all.
-- **Not every bill is paid.** 1,134 attended appointments have been billed more
-  than has been paid, 93 of them from September 2026, when insurers have not yet
-  settled; 38 of those 93 have no payment row at all, question 8. Petsure's
-  animals account for 160 of the unpaid bills, 138 of them from before
-  September, question 13.
-- **289 payments are negative.** A refund is a negative payment: a surgery
-  deposit returned after a cancellation, or one line of a bill given back.
-- **Owners on the plus plan were charged for 7 microchips, 5 of them in 2026**,
-  question 10.
-- **812 appointments were no-shows, 36 of them in September 2026 and 4 of those
-  on the 30th**, which a careless date test loses, question 12.
-- **Joanna Zielinski, owner 112, has 3 pets, 65 appointments, 95 treatment lines
-  and 70 payments**, question 15.
+- **23 of the 25 vets had an attended appointment in 2026.** No two of a
+  clinic's leaders are level, so RANK, DENSE_RANK and ROW_NUMBER agree on the
+  top two, question 1.
+- **Five vets saw nobody in September 2026**: the three who left when Mill Lane
+  closed on 2026-04-30, one who left in November 2025, and Zoe Abbott, who has
+  not started and has no appointment of any kind, question 2.
+- **Appointments run into each other's time.** Four attended appointments at
+  Hillcrest were in progress during the power cut of 2026-03-10, 10:15 to 11:30;
+  one of them had begun at 10:05, question 3.
+- **No bird or reptile has a microchip or an insurer.** 604 of the 1,766 dogs
+  are insured, 34.2 per cent; worked out in whole numbers it is 34, question 4.
+- **69 owners have exactly four living pets**, and some have two pets with the
+  same name, question 5.
+- **Only 13 of the 1,715 living dogs are under a year old**; 587 are eight or
+  more, question 6.
+- **A timestamp sorts after its own date.** '2026-03-14 09:00' is greater than
+  '2026-03-14', so a range that ends at the bare date leaves that day out.
+  Riverside had 67 attended appointments from Monday 9 to Saturday 14 March
+  2026, seven of them on the Saturday, question 7. Fourteen surgeries were
+  attended from Monday 21 to Friday 25 September 2026, one of them on the
+  Friday, question 12.
+- **Old Forge Vets opened in October 2025** and has billed 19,114,900 cents in
+  its first twelve months, question 8.
+- **Seven owners were billed more than 400,000 cents in 2026**, six of them only
+  by adding their pets together. No single treatment line reaches that, question
+  9.
+- **Settle has 65 pets with Petsure, 38 with Tailwind, 16 with Fourpaws and 282
+  with no insurer**, question 10.
+- **A clinic's name is UNIQUE**, which is what lets an upsert find the clinic
+  that is already there, question 11.
+- **A surgery takes a deposit of 5,000 cents when it is booked**, so a booked
+  surgery has one payment before it happens and a booked check-up has none,
+  question 13.
+- **3,522 of the 3,715 pets have had an attended appointment.** Pet 3600 never
+  has; pet 8 was last in on 2026-09-24, question 14.
+- **Daniel Hartley, vet 8, has four booked appointments on 2026-10-02 and one
+  already cancelled.** Aisha Ghani, vet 7, has two that day, at 09:00 to 09:20
+  and 10:50 to 11:10, and his 09:00 and his surgery from 09:15 both run into the
+  first of them, question 15.
 - **The data ends at 2026-09-30 23:59**, so an appointment with status 'booked'
   is always in the future, the latest of them on 13 November 2026.
 
@@ -195,17 +192,18 @@ Every question in this set is a **function**: the editor defines a function with
 the name the question gives, Run calls it once for each test input and shows
 every call and its result in the output pane, and Check compares each result
 with the reference function's. Values are compared, not their printed form --
-but the type counts: a tuple is not a list, 90.0 is not 90, and the string 'yes'
-is not True. A function that prints its answer instead of returning it returns
-None, and None matches nothing. The inputs are everyday values in a vet's terms:
-grams, clock times and cents for questions 1 to 5, text as it is typed on a
-record for 6 to 10, lists of names, times and visits for 11 to 15. Each prompt
-shows one or two example calls with their answers, and Run adds a few more,
-including the empty list or the edge the question warns about.
+but the type counts: a tuple is not a list, 4850.0 is not 4850, and the string
+'6' is not the number 6. A function that prints its answer instead of returning
+it returns None, and None matches nothing. The inputs are everyday values in a
+vet's terms: cents, days and grams for questions 1 to 5, text as it is typed for
+6 to 10, lists of names, dates and rows for 11 to 15. Each prompt shows one or
+two example calls with their answers, and Run adds a few more, including the
+empty list or the edge the question warns about.
 
-**Nothing needs importing in this set.** Questions 3 and 15 return None when
-there is nothing to find, questions 4, 12 and 15 are given a list of small
-lists, and question 6 returns True or False.
+**Nothing needs importing in this set.** Question 5 is the first for a long time
+to want a while loop, question 11 returns a list of two lists, questions 13 and
+15 are given a list of small lists, and question 15 returns None for an empty
+list.
 
 Your code runs in a separate interpreter with a five-second limit, so a loop
 that never ends is stopped and reported, not fatal. It cannot see the database,
@@ -216,461 +214,454 @@ of the line above.
 
 ## 1 - Clinics and their vets (3)
 
-A table that points at itself, read with a self-join and then with a recursive
-CTE, and two appointments in one diary that overlap: a self-join with the
-half-open overlap test.
+A ranking window that starts again for each clinic, an outer join used to find
+the vets it could not match, and the overlap test against two fixed timestamps.
 
-1. **Who answers to whom** (Q1402)
+1. **The two busiest vets at each clinic** (Q1417)
 
-   Every vet but a partner reports to another vet: the reports_to column of vets
-   holds that vet's vet_id, and is NULL for a partner. List all 25 vets with
-   their grade and the NAME of the vet they report to. The name is in the same
-   table, so vets is joined to itself under two aliases, one playing the vet and
-   one the boss. A partner has nobody above them and must still be in the list,
-   with NULL for the boss: which kind of join keeps a row that finds no match?
+   Count each vet's attended appointments that started in 2026 (status
+   'attended', starts_at from 2026-01-01). Then, clinic by clinic, keep the two
+   vets with the most, with their place: 1 for the busiest at that clinic, 2 for
+   the next. A ranking window function, laid over the grouped query, numbers the
+   vets in order of their counts, and PARTITION BY makes the numbering start
+   again for each clinic. A window's result cannot be tested where it is made,
+   so the test on the place goes in an outer query.
 
-   *Return: vet, grade, boss -- two names and a grade*
+   *Return: clinic, vet, visits, place -- two names and two numbers*
 
-2. **Everyone under Ruth Jessop** (Q1403)
+2. **Vets who saw nobody in September** (Q1418)
 
-   Ruth Jessop (vet_id 10) is the partner at Hillcrest. List every vet below her
-   at any depth: those who report to her are at depth 1, those who report to
-   them at depth 2, and so on down. Ruth herself is not in the list. One
-   self-join reaches one level; nobody knows in advance how many levels there
-   are. A recursive CTE (WITH RECURSIVE) starts from the rows at depth 1 and
-   keeps joining vets to what it has found so far, adding 1 to the depth each
-   time, until a pass finds nobody.
+   Which vets had NO attended appointment that started in September 2026 -- from
+   2026-09-01 up to but not including 2026-10-01? Some have left, and one has
+   not started. 'No matching row' is found by an outer join from the vets to the
+   appointments, keeping the vets for whom the appointment side came back empty.
+   What makes an appointment count -- its status and its month -- is part of the
+   matching, so it belongs where the match is made.
 
-   *Return: vet, grade, depth -- vet is the name*
+   *Return: vet_id, name, left_on*
 
-3. **One vet, two animals, the same minutes** (Q1404)
+3. **The power cut at Hillcrest** (Q1419)
 
-   A vet can be with only one animal at a time, but emergencies get squeezed in.
-   Find every pair of appointments, both with status 'attended', that belong to
-   the same vet and overlap in time. An appointment is a half-open range from
-   starts_at to ends_at: one that begins at the very minute another ends does
-   NOT overlap it, and that happens over a thousand times. A self-join with the
-   overlap test: each of the two starts before the other ends. Each pair once,
-   the lower appt_id first.
+   Hillcrest (clinic 3) lost its power on 2026-03-10 from 10:15 until 11:30.
+   Which attended appointments at that clinic were in progress at any moment
+   during the cut? The cut is a range of time and so is each appointment, both
+   half-open. An appointment that began before 10:15 and was still going when
+   the lights went out counts, exactly as one that began during the cut does.
+   The overlap test again, this time against two fixed timestamps: each range
+   starts before the other ends.
 
-   *Return: vet_id, first_appt, second_appt, first_starts, second_starts*
+   *Return: appt_id, vet, starts_at, ends_at -- vet is the vet's name*
 
 ## 2 - Owners and pets (3)
 
-NOT EXISTS with a join inside it, tied to the owner and not to one pet; WHERE
-for a fact about a row and HAVING for two facts about a group; and LAG over the
-order things happened in.
+COUNT of a column to count what is not NULL, with a percentage that must not be
+divided in whole numbers; GROUP_CONCAT to put a group's values on one line; and
+CASE to make bands that can be grouped.
 
-4. **Owners whose animals have never been in** (Q1405)
+4. **Chipped and insured, by species** (Q1420)
 
-   Some owners registered their pets and have never brought one in. List the
-   owners who have at least one pet and for whom NO appointment of any status
-   exists for ANY of their pets, with how many pets each has. An appointment
-   knows its pet and a pet knows its owner, so the question 'does this owner
-   have an appointment?' is asked through pets. NOT EXISTS, with a join inside
-   it, and tied to the owner -- not to one pet. Seventy owners have no pet at
-   all and do not belong in the answer.
+   For each species: how many pets there are, how many have a microchip, how
+   many are insured, and the insured as a percentage of the species, rounded to
+   one decimal place. microchip and insurer are NULL for a pet that has none,
+   and COUNT of a column counts only the rows where it is not NULL, so no WHERE
+   and no CASE is needed. Dividing one whole number by another throws the
+   fraction away; make one side a decimal first.
 
-   *Return: owner_id, name, pets*
+   *Return: species, pets, chipped, insured, pct_insured*
 
-5. **A house full of different animals** (Q1406)
+5. **Four pets on one line** (Q1421)
 
-   Which owners have three or more LIVING pets (died_on is NULL) of three or
-   more DIFFERENT species? Two tests on one group, both in HAVING: how many
-   pets, and how many different species among them. The group is the owner. A
-   pet that has died is not counted in either.
+   For each owner with exactly four LIVING pets (died_on is NULL), give the
+   owner and the four names as ONE piece of text: in alphabetical order,
+   separated by a comma and a space, like 'Finn, Rolo, Shadow, Toffee'.
+   GROUP_CONCAT is an aggregate that glues a group's values together. It takes
+   the separator as a second argument, and an ORDER BY written inside its
+   brackets, after the arguments, decides the order they are glued in. Two pets
+   of one owner may share a name; both appear.
 
-   *Return: owner_id, name, pets, species -- two names of columns that are counts*
+   *Return: owner_id, name, pet_names -- name is the owner's*
 
-6. **A puppy on the scales** (Q1407)
+6. **Puppies, adults and seniors** (Q1422)
 
-   Charlie (pet_id 288) is a dog born in May 2025. For each attended appointment
-   at which he was weighed (weight_g is not NULL), give the day, the weight, and
-   the gain since the weigh-in before it, which is NULL for the first. A window
-   function that looks back one row does the subtraction's other half. The order
-   that matters is the order of the visits, and appt_id is not that:
-   appointments are numbered as they are BOOKED.
+   Put every LIVING dog into an age band as of 2026-09-30: 'puppy' if it is
+   under 1 year old, 'adult' from 1 year to under 8, 'senior' at 8 or more. Age
+   in years is the number of days from born_on to 2026-09-30, by julianday,
+   divided by 365.25. For each band give the number of dogs and how many of them
+   are insured. A CASE expression makes the band, and it can be grouped by. CASE
+   takes the FIRST branch that is true, so the order of the branches is part of
+   the answer.
 
-   *Return: day, weight_g, gain -- day is the date part of starts_at*
+   *Return: band, dogs, insured*
 
 ## 3 - Money and time (3)
 
-A sum of quantity times price at the end of a four-table chain, two sums made
-separately and joined so that neither multiplies the other, and timestamps
-turned into seconds so that they can be subtracted.
+A range of timestamps with both ends stated, a running total laid over a grouped
+query, and a sum tested in HAVING with the right thing grouped.
 
-7. **What each clinic billed in 2026** (Q1408)
+7. **One week at Riverside, day by day** (Q1423)
 
-   A treatment is one line of a bill: qty of something at unit_cents each, so
-   the line costs qty times unit_cents. For appointments that started in 2026,
-   give each clinic's name, the number of different appointments that were
-   billed anything, and the total billed. The clinic is four tables from the
-   money: a treatment knows its appointment, an appointment its vet, a vet their
-   clinic. Treatments exist only on attended appointments, so no status test is
-   needed.
+   Riverside (clinic 1) opens Monday to Saturday. For the week of Monday
+   2026-03-09 to Saturday 2026-03-14, both days included, give each day's number
+   of attended appointments at that clinic and the number of different vets who
+   had one. starts_at is a timestamp: 'on or before the 14th' written against
+   the bare date leaves out everything that happened ON the 14th, because
+   '2026-03-14 09:00' sorts after '2026-03-14'. Close the far end of the range
+   so that the whole of Saturday is inside it.
 
-   *Return: clinic, visits, billed_cents*
+   *Return: day, visits, vets -- day is the date part of starts_at*
 
-8. **September's bills that are not settled** (Q1409)
+8. **Old Forge's billing as it mounts up** (Q1424)
 
-   For appointments that started on or after 2026-09-01, find those that were
-   billed something and have not been paid in full: what was billed (the sum of
-   qty times unit_cents), what has been paid (the sum of amount_cents, 0 if
-   there is no payment at all), and the difference. An appointment has many
-   treatments and many payments, so each is added up on its own, grouped by
-   appointment, before the two meet. Many of these bills have had NO payment
-   yet, so the payments side must not be allowed to throw the appointment away.
+   Old Forge Vets (clinic 5) opened in October 2025. For each month since,
+   written 'YYYY-MM' from the appointment's starts_at, give what the clinic
+   billed -- the sum of qty times unit_cents over its treatments -- and the
+   running total: that month and every month before it added together. A window
+   SUM with an ORDER BY in its OVER adds up everything from the first row to the
+   current one, and it can be laid over a grouped query: a SUM of the group's
+   SUM.
 
-   *Return: appt_id, billed_cents, paid_cents, owing_cents*
+   *Return: month, billed_cents, running_cents*
 
-9. **How long a visit lasts** (Q1410)
+9. **The owners with the biggest bills this year** (Q1425)
 
-   For attended appointments, by reason: how many there were, their average
-   length in minutes and the longest. starts_at and ends_at are text, and one
-   piece of text cannot be taken from another. strftime can turn a timestamp
-   into the number of SECONDS since 1970, a whole number that can be subtracted;
-   sixty of those make a minute. The average is compared to two decimal places.
+   Which owners were billed more than 400,000 cents in all for appointments that
+   started in 2026 -- every treatment of every one of their pets added together?
+   The owner is three joins from the money: a treatment knows its appointment,
+   the appointment its pet, the pet its owner. The test is on an owner's total,
+   a whole group, so it belongs in HAVING, and the group is the OWNER: an owner
+   whose two pets cost 250,000 each qualifies, though neither pet does.
 
-   *Return: reason, visits, avg_minutes, longest*
+   *Return: owner_id, name, billed_cents*
 
 ## 4 - Changing rows (3)
 
-Writable, one statement each: a DELETE from a child table chosen by facts three
-tables away, an UPDATE of two columns that must leave history alone, and an
-INSERT ... SELECT with a CASE over one month of timestamps.
+Writable, one statement each: an UPDATE that swaps two values with CASE, an
+INSERT that updates instead when the row is already there, and an INSERT ...
+SELECT of seven columns matched by position.
 
-10. **Microchips are free on the plus plan** (Q1411)
+10. **Two insurers entered the wrong way round** (Q1426)
 
-    Owners on the 'plus' care plan should not have been charged for microchips
-    this year. Delete every treatment of kind 'microchip' that is on an
-    appointment starting 2026-01-01 or later, for a pet whose owner's plan is
-    'plus'. The rows to go are treatments and nothing else: the appointments,
-    the pets, the owners and every other line of those bills stay. The facts
-    that pick them out are up to three tables away -- the date is on the
-    appointment and the plan is on the owner -- so they are reached through a
-    subquery on appt_id. One statement. Count the conditions.
+    At registration in Settle the two commonest insurers were mixed up. For
+    every pet whose OWNER's town is 'Settle': a pet recorded with 'Petsure' is
+    really with 'Tailwind', and a pet recorded with 'Tailwind' is really with
+    'Petsure'. Pets with 'Fourpaws' or with no insurer are correct as they
+    stand, and so is every pet elsewhere. In ONE UPDATE: a CASE on the right of
+    SET decides each row's new value from its old one. Two UPDATEs, one after
+    the other, cannot do a swap. Mind what a CASE gives a row that none of its
+    branches names.
 
-    *Checked: treatments by kind, by whether the owner is on the plus plan, and by whether the appointment is in 2026: how many and their total*
+    *Checked: pets by insurer, for Settle and for everywhere else: how many, and the sum of their pet_ids*
 
-11. **Appointments for animals that have died** (Q1412)
+11. **A clinic moves, and a clinic opens** (Q1427)
 
-    A few pets have died with an appointment still in the diary. Cancel every
-    appointment that has status 'booked' and belongs to a pet whose died_on is
-    not NULL: set its status to 'cancelled' and its cancelled_at to exactly
-    '2026-09-30 18:00'. Those pets' earlier appointments -- attended, missed or
-    already cancelled -- are history and must not change. A CHECK ties the two
-    columns together, so both are set in the one UPDATE.
+    Head office sends two lines, each a clinic's name, its town and an opening
+    date: ('Old Forge Vets', 'Northallerton', '2026-10-12') and ('Dale End
+    Vets', 'Grassington', '2026-10-12'). The rule: if no clinic has that name,
+    add it. If one has, it has MOVED -- set its town to the new one and leave
+    everything else about it, its opened_on included, as it was. The name column
+    of clinics is UNIQUE. One INSERT of both rows with an ON CONFLICT clause
+    that says what to do instead when a row collides: inside DO UPDATE, the row
+    that was refused is called excluded.
 
-    *Checked: appointments by status, for pets that have died and for the rest: how many, how many have a cancelled_at, and how many were cancelled at '2026-09-30 18:00'*
+    *Checked: every clinic's id, name, town and opened_on*
 
-12. **A fee for not turning up** (Q1413)
+12. **A check-up two weeks after surgery** (Q1428)
 
-    From September 2026 a missed appointment is charged for. For every
-    appointment with status 'no_show' that started in September 2026, insert one
-    treatment: kind 'consultation', qty 1, and a unit_cents of 1500 if the
-    reason was 'checkup' or 'vaccination' and 3000 for any other reason. INSERT
-    ... SELECT makes one new row for each row a query returns, and a CASE
-    chooses the price. starts_at is a timestamp, not a date: '2026-09-30 10:15'
-    sorts AFTER '2026-09-30', so think about how to say 'in September' so that
-    the last day is in it.
+    Every animal that had surgery in the week of Monday 2026-09-21 to Friday
+    2026-09-25 (status 'attended', reason 'surgery', both days included) gets a
+    follow-up. Insert one appointment for each: the same pet and vet, booked_at
+    '2026-09-30 17:00', starting exactly 14 days after the surgery started, at
+    the same time of day, and ending 20 minutes later, reason 'checkup', status
+    'booked'. An INSERT ... SELECT fills the columns BY POSITION, first to
+    first. datetime() adds seconds to its answer; strftime with '%Y-%m-%d %H:%M'
+    takes the same '+14 days' modifiers and keeps the table's format.
 
-    *Checked: treatments by the status of their appointment and kind: how many and their total; and no_show appointments with a treatment, by day, for the last three days of the month*
+    *Checked: the appointments booked at 17:00 that day, by date: how many, sums of pet and vet ids, first start, last end, minutes, checkups booked*
 
 ## 5 - Procedures (3)
 
-Writable questions of several steps. SQLite has no CREATE PROCEDURE: a view
-stores a query for later statements to read, a trigger body is a rule the
-database runs for you, and a transaction makes five deletes stand or fall
-together.
+Writable questions of several steps. SQLite has no CREATE PROCEDURE: a trigger
+body is a rule the database runs for you, a column is added and then kept right,
+and a transaction holds two UPDATEs that only work in one order.
 
-13. **A view of every bill, and Petsure settles up** (Q1414)
+13. **Cancel in good time and the money goes back** (Q1429)
 
-    Two steps. First create a VIEW called bills, with one row for each ATTENDED
-    appointment and exactly these columns: appt_id, pet_id, starts_at,
-    billed_cents (the sum of qty times unit_cents over its treatments, 0 if it
-    has none) and paid_cents (the sum of its payments, 0 if none). Many
-    treatments and many payments hang off one appointment: work each sum out on
-    its own. Then use the view. The insurer Petsure has agreed to clear whatever
-    is still owing on its animals' older bills: for every bill where the pet's
-    insurer is 'Petsure', the appointment started BEFORE 2026-09-01, and
-    billed_cents is more than paid_cents, INSERT one payment of exactly the
-    difference, method 'insurance', paid_at '2026-09-30 16:00'.
+    Make refunds automatic. Create a trigger that fires AFTER UPDATE OF status
+    ON appointments. When an appointment goes from 'booked' to 'cancelled', and
+    it was cancelled AT LEAST 48 hours before it was due to start (starts_at
+    less cancelled_at, by julianday, is 2 or more), and money has been paid on
+    it (its payments sum to more than 0), the trigger inserts one payment that
+    gives it all back: minus that sum, method 'card', paid_at the cancelled_at.
+    Otherwise it does nothing. OLD and NEW are the row before and after the
+    change, and a WHEN clause holds the conditions. The question then pays
+    20,000 more on one surgery and cancels five appointments.
 
-    *Checked: the view's rows and two totals; payments made at 16:00 and their total; Petsure bills from before September still owing; bills owing anywhere*
+    *Checked: every payment on the five test appointments*
 
-14. **No vet in two places at once** (Q1415)
+14. **When was each pet last seen?** (Q1430)
 
-    Stop new double bookings at the door. Create a trigger that fires BEFORE
-    INSERT ON appointments and refuses the new row -- RAISE(ABORT, ...) with a
-    message of your choice -- when the new appointment is live and the same vet
-    already has a live appointment that overlaps it in time. Live means status
-    'booked' or 'attended', for the new row and for the one it collides with.
-    Inside the trigger NEW is the row about to go in. The overlap test is the
-    one from the reading question: half-open, so an appointment starting the
-    minute another ends is fine. The question then tries six appointments.
-    Daniel Hartley (vet 8) has a live one on 2026-10-05 from 14:00 to 16:00 and
-    a CANCELLED one on 2026-10-06 from 16:05 to 16:50.
+    Three steps. Add a column last_seen to pets with ALTER TABLE ... ADD COLUMN;
+    it holds a date as text and starts NULL. Fill it: for each pet the latest
+    DATE on which it had an attended appointment (the date part of starts_at),
+    left NULL for a pet never seen. Then keep it right: a trigger AFTER INSERT
+    ON appointments that, when the new appointment is 'attended', sets that
+    pet's last_seen to the new appointment's date -- but only if the pet has no
+    last_seen yet or the new date is LATER. Paper records get typed in late, and
+    an old visit must not move the date backwards. The question then inserts
+    four appointments.
 
-    *Checked: which of the six test appointments got in*
+    *Checked: pets, how many have a last_seen and the latest; and the last_seen of pets 5, 7, 8 and 3600*
 
-15. **An owner asks to be forgotten** (Q1416)
+15. **A vet is off sick tomorrow** (Q1431)
 
-    Joanna Zielinski (owner_id 112) has moved away and asked for everything the
-    group holds about her and her animals to be removed. In ONE transaction,
-    delete her pets' payments, her pets' treatments, her pets' appointments, her
-    pets, and her own row in owners. Foreign keys are enforced, so a row cannot
-    be deleted while another row still points at it: the order runs from the
-    bottom of the chain to the top. Each DELETE names one table, and reaches its
-    rows through the tables above it with IN and a subquery -- a payment knows
-    only its appointment, the appointment its pet, the pet its owner. The
-    question then issues a ROLLBACK: committed work survives it.
+    Daniel Hartley (vet 8) will be off on 2026-10-02. In ONE transaction, two
+    steps whose order matters. First move each of his 'booked' appointments that
+    start on that day to Aisha Ghani (vet 7) -- but only where she is free: she
+    has no appointment of her own with status 'booked' or 'attended' that
+    overlaps it, by the half-open test. Then cancel whatever he still has
+    'booked' that day: status 'cancelled', cancelled_at exactly '2026-10-01
+    17:00'. His appointment that day that is cancelled already stays as it is.
+    An UPDATE's NOT EXISTS can compare the row being updated with other rows of
+    the same table. A ROLLBACK follows: committed work survives it.
 
-    *Checked: rows left in each of the five tables, what is left of the treatments and payments totals, and whether owner 112 is still there*
+    *Checked: every appointment of vets 7 and 8 on that day: its vet, status and cancelled_at*
 
 # Python
 
-## 1 - Numbers at the surgery (5)
+## 1 - Counting and money (5)
 
-A format spec for decimal places, a clock time taken apart and put back, a loop
-that keeps the last real value, a sum of products, and a division with its
-guard.
+Rounding with floor division, a counter, a total that only some items join, int
+on each character of a text, and a while loop.
 
-1. **Grams on the scales, kilos on the card** (P671)
+1. **Prices end in 00 or 50** (P686)
 
-   The scales give grams and the record card wants kilos. Write a function
-   `kilos(grams)` that returns the weight in kilograms as text, ALWAYS with two
-   digits after the point, followed by a space and 'kg'. Dividing by 1000 gives
-   the number; inside an f-string's braces a format spec after a colon fixes how
-   many decimal places are shown.
-
-   ```
-   kilos(4250) -> '4.25 kg'
-   kilos(4500) -> '4.50 kg'
-   ```
-
-   *Return: a string.*
-
-2. **When does the appointment end?** (P672)
-
-   An appointment starts at a time written 'HH:MM' and lasts a number of
-   minutes. Write a function `add_minutes(clock, minutes)` that returns the time
-   it ends, written the same way, two digits each side of the colon. It never
-   runs past midnight. Turn the start into minutes since midnight, add, and turn
-   the total back: // 60 gives the hours and % 60 the minutes left over.
+   The clinics price everything to the nearest 50 cents. Write a function
+   `round_to_50(cents)` that takes a whole number of cents, never negative, and
+   returns the nearest multiple of 50; an amount exactly half way between two
+   goes UP. Whole numbers only: add half of 50, then use // to count how many
+   whole fifties fit, and multiply back.
 
    ```
-   add_minutes('09:50', 25) -> '10:15'
-   add_minutes('14:00', 120) -> '16:00'
-   ```
-
-   *Return: a string.*
-
-3. **The last weight on record** (P673)
-
-   A pet's visits are listed in order with the weight recorded at each, or None
-   if it was not weighed. Write a function `last_weight(weights)` that returns
-   the most recent weight that was actually recorded, or None if there is none.
-   The answer is the last item that is not None, which is not always the last
-   item. Compare with None using `is not`.
-
-   ```
-   last_weight([4200, None, 4350, None]) -> 4350
-   last_weight([None, None]) -> None
-   ```
-
-   *Return: an int, or None.*
-
-4. **Adding up the bill** (P674)
-
-   A bill is a list of lines, and each line is a small list of two numbers: a
-   quantity and the price of one, in cents. Write a function `bill_total(lines)`
-   that returns what the whole bill comes to. A line costs its quantity TIMES
-   its price. An empty bill comes to 0. A for loop can unpack each line into two
-   names as it goes.
-
-   ```
-   bill_total([[1, 4800], [3, 1200], [1, 6500]]) -> 14900
-   bill_total([]) -> 0
+   round_to_50(4830) -> 4850
+   round_to_50(4820) -> 4800
+   round_to_50(4825) -> 4850
    ```
 
    *Return: an int.*
 
-5. **What share turned up?** (P675)
+2. **How many are overdue?** (P687)
 
-   Of the appointments booked on a day, some were attended. Write a function
-   `percent_seen(attended, booked)` that returns the share attended as a
-   whole-number percentage, any fraction dropped. On a day with no appointments
-   at all, booked is 0 and the answer is 0 -- dividing by zero is an error, so
-   that case is dealt with first. Multiply before you divide, and divide with
-   the operator that keeps whole numbers.
+   For each pet the system knows how many days it is since its last booster.
+   Write a function `count_overdue(days, limit)` that returns how many of the
+   numbers in the list are MORE than the limit. A pet exactly at the limit is
+   not overdue yet. A counter that starts at 0 and goes up by one each time the
+   test passes.
 
    ```
-   percent_seen(45, 50) -> 90
-   percent_seen(1, 3) -> 33
-   percent_seen(0, 0) -> 0
+   count_overdue([400, 365, 30, 500], 365) -> 2
+   count_overdue([], 365) -> 0
    ```
 
    *Return: an int.*
 
-## 2 - Words on the record (5)
+3. **How much was given back?** (P688)
 
-len with isdigit, the last word by a negative index, a capital letter without
-capitalize, in to test a letter against several, and find with a slice.
-
-6. **Is that a microchip number?** (P676)
-
-   A microchip number is exactly fifteen digits and nothing else. Write a
-   function `chip_ok(code)` that returns True when the text is one, and False
-   when it is too short, too long, or has anything in it that is not a digit --
-   a letter, a space. len measures a string, a string method says whether it is
-   all digits, and `and` joins two tests.
+   Payments are amounts in cents, and a refund is a NEGATIVE amount. Write a
+   function `refunds_total(payments)` that returns the total refunded as a
+   POSITIVE number: add up the negative amounts only, and turn the answer round.
+   No refunds, or no payments at all, gives 0.
 
    ```
-   chip_ok('982000123456789') -> True
-   chip_ok('98200012345678') -> False
+   refunds_total([5000, -5000, 12000, -1200]) -> 6200
+   refunds_total([4800, 2200]) -> 0
+   ```
+
+   *Return: an int.*
+
+4. **The digits of a chip number, added up** (P689)
+
+   A simple check on a mistyped microchip number is to add up its digits. Write
+   a function `digit_sum(code)` that takes a text made only of digits and
+   returns the sum of them: for '123' that is 1 + 2 + 3. An empty text gives 0.
+   A for loop over a string hands over one character at a time, and each
+   character is still text until int makes it a number.
+
+   ```
+   digit_sum('123') -> 6
+   digit_sum('982000123456789') -> 64
+   ```
+
+   *Return: an int.*
+
+5. **How many weeks on the diet?** (P690)
+
+   An overweight cat is put on a diet and loses the same number of grams every
+   week. Write a function `weeks_to_target(weight, target, loss)` that returns
+   how many whole weeks it takes until the weight is AT OR BELOW the target. A
+   cat already at or below it needs 0 weeks. loss is more than 0. A while loop
+   repeats for as long as its test is true: take a week's loss off, count the
+   week, and test again.
+
+   ```
+   weeks_to_target(5200, 4500, 200) -> 4
+   weeks_to_target(4500, 4500, 200) -> 0
+   ```
+
+   *Return: an int.*
+
+## 2 - Text on the screen (5)
+
+strip to find a blank, a string multiplied by a length, a rule for what to keep,
+startswith with a tuple, and the parts of a date in another order.
+
+6. **Is the note blank?** (P691)
+
+   The form will not save a visit with a blank note. Write a function
+   `is_blank(note)` that returns True when the note is empty OR is made of
+   nothing but spaces and tabs, and False when it has any other character in it,
+   a single '0' included. strip removes the white space from both ends; think
+   about what is left of a note that was all white space.
+
+   ```
+   is_blank('   ') -> True
+   is_blank(' recheck ') -> False
    ```
 
    *Return: a bool.*
 
-7. **Filed under the surname** (P677)
+7. **A title with a line under it** (P692)
 
-   Record cards are filed by surname, which for this purpose is simply the LAST
-   word of the name. Write a function `surname(name)` that returns it. A name
-   has at least one word and may have middle names and stray spaces. split with
-   no argument cuts at any run of spaces, and a negative index counts from the
-   end.
-
-   ```
-   surname('Joanna Zielinski') -> 'Zielinski'
-   surname('Ruth Mary Jessop') -> 'Jessop'
-   ```
-
-   *Return: a string.*
-
-8. **A note that starts with a capital** (P678)
-
-   Clinical notes should start with a capital letter. Write a function
-   `sentence_case(note)` that returns the note with its first character made a
-   capital and every other character left EXACTLY as it was -- names and
-   abbreviations inside the note keep their own capitals. An empty note is
-   returned empty. note[0] is the first character and note[1:] is the rest.
+   Printed reports put a row of dashes under each heading, exactly as long as
+   the heading. Write a function `underline(title)` that returns the title, a
+   newline character, and then one '-' for every character of the title. A
+   string can be multiplied by a number, and len gives the number.
 
    ```
-   sentence_case('given by Dr Evans') -> 'Given by Dr Evans'
-   sentence_case('') -> ''
+   underline('Bella') -> 'Bella\n-----'
+   underline('X') -> 'X\n-'
    ```
 
    *Return: a string.*
 
-9. **A dog, an iguana** (P679)
+8. **A phone number, digits only** (P693)
 
-   A letter reads 'we saw your dog today' or 'we saw your iguana'; a reminder
-   says 'a dog' or 'an iguana'. Write a function `with_article(animal)` that
-   returns the animal's name with 'an' in front if it begins with a vowel -- a,
-   e, i, o or u, capital or small -- and 'a' otherwise, a space between. The
-   name itself is returned as it was given. `in` tests whether a character is
-   one of the characters in a string.
+   Owners type their phone numbers with spaces, hyphens, brackets and plus
+   signs. Write a function `digits_only(phone)` that returns a string holding
+   only the digits, in their original order, and '' if there are none. Build the
+   answer one character at a time, keeping a character only if it is a digit.
 
    ```
-   with_article('dog') -> 'a dog'
-   with_article('iguana') -> 'an iguana'
-   with_article('Owl') -> 'an Owl'
+   digits_only('01756 123-456') -> '01756123456'
+   digits_only('(01423) 55 66 77') -> '01423556677'
    ```
 
    *Return: a string.*
 
-10. **The warning in square brackets** (P680)
+9. **Is that one of the vets?** (P694)
 
-    Reception puts a warning in square brackets somewhere in a pet's note. Write
-    a function `in_brackets(note)` that returns the text between the first '['
-    and the ']' after it, without the brackets themselves, or '' if the note has
-    no '['. A note never has one bracket without the other. find gives the
-    position of a character, or -1 if it is not there, and a slice takes what
-    lies between two positions.
+   Staff names are typed with a title. Write a function `is_doctor(name)` that
+   returns True when the name BEGINS with 'Dr' followed by a space or by a full
+   stop -- in capitals or not -- and False otherwise. 'Andrew' has the letters
+   d-r inside it, and 'Drew' begins with them, and neither is a doctor. A
+   string's startswith method tests the beginning, and it accepts a tuple of
+   several beginnings to try.
+
+   ```
+   is_doctor('Dr Priya Chandra') -> True
+   is_doctor('Andrew Farrow') -> False
+   ```
+
+   *Return: a bool.*
+
+10. **A date the way letters write it** (P695)
+
+    The database writes dates as year, month, day with hyphens; letters to
+    owners write day, month, year with slashes. Write a function `uk_date(iso)`
+    that turns 'YYYY-MM-DD' into 'DD/MM/YYYY'. The digits stay exactly as they
+    are, leading zeros and all; only the order of the three parts and the
+    separator change. split cuts the text into its parts.
 
     ```
-    in_brackets('Bella [nervous] bites when cornered') -> 'nervous'
-    in_brackets('no warnings') -> ''
+    uk_date('2026-09-30') -> '30/09/2026'
+    uk_date('2025-01-07') -> '07/01/2025'
     ```
 
     *Return: a string.*
 
-## 3 - Lists in the diary (5)
+## 3 - Lists and rows (5)
 
-max with a key, pairs unpacked in the for, enumerate from one, % to go round a
-list, and the latest match in a list of rows.
+Two piles from one pass, a list rebuilt with one item first, a total for each
+inner list, a slice with a step, and the row with the smallest value.
 
-11. **The longest name on the list** (P681)
+11. **Seen this year, and not** (P696)
 
-    The label printer needs to know the longest name it will meet. Write a
-    function `longest_name(names)` that returns the name with the most
-    characters; the first of them if several are equally long; and '' for an
-    empty list. max finds the largest item, and it can be told what 'largest'
-    means by handing it a function as key.
-
-    ```
-    longest_name(['Pip', 'Bramble', 'Rex']) -> 'Bramble'
-    longest_name(['Milo', 'Luna', 'Coco']) -> 'Milo'
-    ```
-
-    *Return: a string.*
-
-12. **Minutes booked in a morning** (P682)
-
-    A vet's appointments are a list of pairs, each the start and the end of one
-    appointment in minutes since midnight. Write a function
-    `minutes_booked(appts)` that returns the total number of minutes booked: for
-    each appointment its end less its start, all added together. No
-    appointments, no minutes. Unpack each pair into two names in the for.
+    Reception has a list of every pet's name and a list of the names seen this
+    year. Write a function `seen_and_not(pets, seen)` that returns a list of TWO
+    lists: first the pets that are in seen, then the pets that are not, each in
+    the order they had in pets. Two empty lists to start with, and every pet is
+    appended to exactly one of them.
 
     ```
-    minutes_booked([[540, 560], [570, 600], [600, 645]]) -> 95
-    minutes_booked([]) -> 0
+    seen_and_not(['Bella', 'Milo', 'Pip', 'Rex'], ['Pip', 'Bella']) -> [['Bella', 'Pip'], ['Milo', 'Rex']]
+    seen_and_not(['Bella'], []) -> [[], ['Bella']]
     ```
 
-    *Return: an int.*
+    *Return: a list of two lists of strings.*
 
-13. **The waiting list, numbered** (P683)
+12. **An emergency goes to the front** (P697)
 
-    The waiting-room screen shows the queue with a number in front of each name.
-    Write a function `numbered(names)` that returns a list of lines: the
-    position counted from 1, a full stop, a space, and the name. enumerate hands
-    over a counter with each item, and can be told where to start counting.
+    The waiting list is in order of arrival. Write a function `to_front(queue,
+    name)` that returns a NEW list in which that name comes first and everyone
+    else follows in their original order. If the name is not in the queue, the
+    new list is simply a copy of the queue: nobody is added. Names in the queue
+    are all different.
 
     ```
-    numbered(['Bella', 'Milo']) -> ['1. Bella', '2. Milo']
-    numbered([]) -> []
+    to_front(['Bella', 'Milo', 'Pip'], 'Pip') -> ['Pip', 'Bella', 'Milo']
+    to_front(['Bella', 'Milo'], 'Rex') -> ['Bella', 'Milo']
     ```
 
     *Return: a list of strings.*
 
-14. **The vets take turns** (P684)
+13. **Each day's takings** (P698)
 
-    Walk-in patients are shared out in turn: the first to the first vet, the
-    second to the second, and after the last vet it goes back to the first.
-    Write a function `take_turns(vets, n)` that returns a list of n names: which
-    vet takes each of n patients. There is always at least one vet. The
-    remainder operator % brings a counter back to 0 when it reaches the length
-    of the list.
+    The week's payments are a list of days, and each day is a list of amounts in
+    cents. Write a function `daily_totals(days)` that returns a list with ONE
+    total for each day, in order. A day with no payments totals 0. The outer
+    loop takes one day at a time, and sum adds up a list of numbers.
 
     ```
-    take_turns(['Priya', 'Owen', 'Lucy'], 5) -> ['Priya', 'Owen', 'Lucy', 'Priya', 'Owen']
-    take_turns(['Ruth'], 3) -> ['Ruth', 'Ruth', 'Ruth']
+    daily_totals([[4800, 1200], [3600], [9500, 2200, 800]]) -> [6000, 3600, 12500]
+    daily_totals([]) -> []
+    ```
+
+    *Return: a list of ints.*
+
+14. **Every other Saturday** (P699)
+
+    A vet works alternate Saturdays, starting with the first on the list. Write
+    a function `every_other(days)` that returns a new list of the first, third,
+    fifth ... items of the list. A slice has a third part after a second colon,
+    the step, which says how far to jump each time.
+
+    ```
+    every_other(['3 Oct', '10 Oct', '17 Oct', '24 Oct', '31 Oct']) -> ['3 Oct', '17 Oct', '31 Oct']
+    every_other(['3 Oct']) -> ['3 Oct']
     ```
 
     *Return: a list of strings.*
 
-15. **When was that pet last in?** (P685)
+15. **Which is the youngest?** (P700)
 
-    The visit log is a list of rows in date order, each a pet's name and a date
-    as text. Write a function `last_visit(log, pet)` that returns the date of
-    that pet's most recent visit, or None if the pet is not in the log. The log
-    is in order, so the most recent visit is the LAST row with that name. Unpack
-    each row into a name and a date.
+    A list of rows holds each pet's name and its age in years. Write a function
+    `youngest(pets)` that returns the NAME of the pet with the smallest age; the
+    first of them in the list if several are equally young; and None for an
+    empty list. Keep the best row found so far and replace it only when a row
+    with a strictly smaller age turns up.
 
     ```
-    last_visit([['Bella', '2026-03-02'], ['Milo', '2026-03-09'], ['Bella', '2026-06-15']], 'Bella') -> '2026-06-15'
-    last_visit([['Bella', '2026-03-02']], 'Rex') -> None
+    youngest([['Rex', 9], ['Pip', 2], ['Bella', 5]]) -> 'Pip'
+    youngest([['Coco', 4], ['Alfie', 4], ['Ziggy', 7]]) -> 'Coco'
     ```
 
     *Return: a string, or None.*
@@ -684,7 +675,7 @@ for portability, and reach for a CTE when you want a real column to filter on.
 ---
 
 Every question is recorded in [QUESTIONS.md](QUESTIONS.md), along with the
-2,071 retired ones.
+2,101 retired ones.
 
 Stuck? Ask and I'll walk through the approach rather than hand over the
 answer -- unless you want the answer, in which case say so.
