@@ -27,29 +27,28 @@ same kind of input with the same shape of answer is a duplicate.
 
 ## Live set
 
-Thirty questions in two tracks, the second set on the vet-clinic schema
+Thirty questions in two tracks, the third set on the vet-clinic schema
 (7 tables, SEED 1416). **Fifteen SQL** at two tools per question, with
 the tiers named by task -- clinics and their vets; owners and pets;
 money and time; changing rows; procedures. Ten use a tool these tables
-have not met: RANK over a partition, an outer join kept for its empty
-side, COUNT(column) with a percentage, GROUP_CONCAT, CASE bands, a
-running total, a swap by CASE in an UPDATE, an upsert, an AFTER UPDATE
-trigger with OLD and NEW, and ALTER TABLE with a trigger that keeps the
-new column right. Five bring back what the first set needed hints on,
-in a new task: the overlap test against two fixed timestamps, both ends
-of a range of timestamps closed, a total tested in HAVING with the
-right group, the order of the columns in an INSERT ... SELECT, and the
-overlap test once more inside an UPDATE whose order matters. Prompts
-name the tool but do not write the statement. **Six writable**. Three
-change rows in one statement: two insurers swapped by CASE, a clinic
-moved or added by an upsert, follow-up appointments inserted two weeks
-after surgery. Three are procedures, scripts of several steps: a
-trigger that refunds an appointment cancelled in good time, a last_seen
-column added, filled and kept right by a trigger, and a sick vet's day
-moved to a colleague where she is free and cancelled where she is not.
-**Fifteen Python** at the easy level of the last sixteen sets: everyday
-tasks over plain lists and strings in a vet's terms, no maths, no
-dicts, nothing to import.
+have not met: LEAD, UNION ALL, ROW_NUMBER for the latest row of each
+group, INTERSECT and EXCEPT, a grouped query grouped again, a share of
+the total by a window over everything, a window frame, UPDATE ... FROM
+a subquery, CREATE TABLE ... AS SELECT as a working table, and a BEFORE
+DELETE trigger. Five bring back what the second set needed hints on, in
+a new task: a condition the task states that never reaches the WHERE
+(three times, twice with a status), and timestamps written in the
+table's own format with strftime (twice). Prompts name the tool but do
+not write the statement. **Six writable**. Three change rows in one
+statement: a morning's bookings moved an hour later, regular owners put
+on a plan by UPDATE ... FROM, old registrations with no pet deleted.
+Three are procedures, scripts of several steps: owners entered twice
+merged by way of a working table, a trigger that clears an
+appointment's bill before the appointment is deleted, and an
+afternoon's bookings moved to another day before one vet's day there is
+cancelled. **Fifteen Python** at the easy level of the last seventeen
+sets: everyday tasks over plain lists and strings in a vet's terms, no
+maths, no dicts, nothing to import.
 
 ### The writable stage
 
@@ -59,50 +58,49 @@ never the copy that Check answer grades.
 
 | # | Construct | What the probe reads |
 |---|---|---|
-| 10 | `UPDATE pets SET insurer = CASE insurer WHEN ... THEN ... WHEN ... THEN ... ELSE insurer END WHERE owner_id IN (...)` | pets and the sum of their ids by insurer, Settle and the rest |
-| 11 | `INSERT INTO clinics (name, town, opened_on) VALUES (...), (...) ON CONFLICT (name) DO UPDATE SET town = excluded.town` | every clinic's id, name, town and opened_on |
-| 12 | `INSERT INTO appointments (seven columns) SELECT pet_id, vet_id, ..., strftime(..., starts_at, '+14 days'), ... FROM appointments WHERE ... AND starts_at >= ... AND starts_at < ...` | the appointments booked at 17:00 on the last day, by date |
-| 13 | `CREATE TRIGGER ... AFTER UPDATE OF status ON appointments WHEN NEW.status = ... AND OLD.status = ... AND ... BEGIN INSERT INTO payments ...; END` | every payment on five test appointments |
-| 14 | `ALTER TABLE pets ADD COLUMN last_seen TEXT; UPDATE pets SET last_seen = (SELECT MAX(date(...)) ...); CREATE TRIGGER ... AFTER INSERT ON appointments WHEN ... BEGIN UPDATE pets ...; END` | pets with a last_seen and the latest; four pets' last_seen |
-| 15 | `BEGIN; UPDATE appointments SET vet_id = 7 WHERE ... AND NOT EXISTS (...); UPDATE appointments SET status = ..., cancelled_at = ... WHERE ...; COMMIT;` | every appointment of two vets on one day: vet, status, cancelled_at |
+| 10 | `UPDATE appointments SET starts_at = strftime(..., starts_at, '+60 minutes'), ends_at = strftime(...) WHERE vet_id = ... AND status = ... AND starts_at >= ... AND starts_at < ...` | every appointment of one vet on one day: id, start, end, status |
+| 11 | `UPDATE owners SET plan = 'basic' FROM (SELECT p.owner_id, COUNT(*) AS visits ... GROUP BY p.owner_id) s WHERE s.owner_id = owners.owner_id AND ...` | owners and the sum of their ids, by plan |
+| 12 | `DELETE FROM owners WHERE registered_on < ... AND NOT EXISTS (SELECT 1 FROM pets ...)` | owners left, those with no pet, whether any of those is old, owners from before 2021 |
+| 13 | `CREATE TABLE dupes AS SELECT d.owner_id AS dupe_id, k.owner_id AS keep_id FROM owners d JOIN owners k ON ...; UPDATE pets SET owner_id = (SELECT keep_id FROM dupes ...) WHERE ...; DELETE FROM owners WHERE ...` | owners, emails and different emails; pets and the sum of their owner ids; the rows of dupes |
+| 14 | `CREATE TRIGGER ... BEFORE DELETE ON appointments BEGIN DELETE FROM treatments WHERE appt_id = OLD.appt_id; DELETE FROM payments WHERE appt_id = OLD.appt_id; END` | rows and totals left in three tables, and how many of five test appointments remain |
+| 15 | `BEGIN; UPDATE appointments SET starts_at = strftime(..., '+4 days'), ends_at = ... WHERE ...; UPDATE appointments SET status = ..., cancelled_at = ... WHERE ...; COMMIT;` | one clinic's appointments on two days, and the other clinics' by day and status |
 
-13, 14 and 15 carry a `driver_sql`, run after your script: a payment
-and five cancellations, of which three must be refunded; four
-appointments inserted, of which two must move a pet's last_seen; and a
-ROLLBACK, which undoes anything not committed.
+14 and 15 carry a `driver_sql`, run after your script: five
+appointments deleted in four statements, and a ROLLBACK, which undoes
+anything not committed.
 
 | ID | Concept | Question | In GUI | Stage |
 |----|---------|----------|--------|-------|
-| Q1417 | TOPTWO RANK per partition over a grouped query | The two busiest vets at each clinic | ex 1 | 1 - Clinics and their vets |
-| Q1418 | IDLE LEFT JOIN with conditions in ON, IS NULL | Vets who saw nobody in September | ex 2 | 1 - Clinics and their vets |
-| Q1419 | POWERCUT overlap of a range with two fixed timestamps | The power cut at Hillcrest | ex 3 | 1 - Clinics and their vets |
-| Q1420 | INSURED COUNT(column) and a percentage with 100.0 | Chipped and insured, by species | ex 4 | 2 - Owners and pets |
-| Q1421 | NAMES GROUP_CONCAT with an ORDER BY inside | Four pets on one line | ex 5 | 2 - Owners and pets |
-| Q1422 | AGES CASE bands grouped, first true branch wins | Puppies, adults and seniors | ex 6 | 2 - Owners and pets |
-| Q1423 | WEEK both ends of a timestamp range closed | One week at Riverside, day by day | ex 7 | 3 - Money and time |
-| Q1424 | RUNNING running total, SUM(SUM()) OVER (ORDER BY) | Old Forge's billing as it mounts up | ex 8 | 3 - Money and time |
-| Q1425 | BIGSPEND HAVING on a sum three joins from the group | The owners with the biggest bills this year | ex 9 | 3 - Money and time |
-| Q1426 | SWAP UPDATE that swaps two values with CASE | Two insurers entered the wrong way round **(script)** | ex 10 | 4 - Changing rows |
-| Q1427 | UPSERT INSERT ON CONFLICT DO UPDATE on a UNIQUE column | A clinic moves, and a clinic opens **(script)** | ex 11 | 4 - Changing rows |
-| Q1428 | FOLLOWUP INSERT SELECT of seven columns with strftime modifiers | A check-up two weeks after surgery **(script)** | ex 12 | 4 - Changing rows |
-| Q1429 | REFUND AFTER UPDATE OF trigger with WHEN, OLD and NEW | Cancel in good time and the money goes back **(script)** | ex 13 | 5 - Procedures |
-| Q1430 | SEEN ALTER TABLE, a fill, and an AFTER INSERT trigger | When was each pet last seen? **(script)** | ex 14 | 5 - Procedures |
-| Q1431 | SICKDAY two UPDATEs whose order matters, in a transaction | A vet is off sick tomorrow **(script)** | ex 15 | 5 - Procedures |
-| P686 | PY3 round to the nearest 50 | Prices end in 00 or 50 | py 1 | 1 - Counting and money |
-| P687 | PY4 count the items past a limit | How many are overdue? | py 2 | 1 - Counting and money |
-| P688 | PY4 add up only the negatives | How much was given back? | py 3 | 1 - Counting and money |
-| P689 | PY4 add up the digits of a text | The digits of a chip number, added up | py 4 | 1 - Counting and money |
-| P690 | PY4 a while loop that counts | How many weeks on the diet? | py 5 | 1 - Counting and money |
-| P691 | PY3 empty, or nothing but spaces | Is the note blank? | py 6 | 2 - Text on the screen |
-| P692 | PY3 a line of dashes as long as a title | A title with a line under it | py 7 | 2 - Text on the screen |
-| P693 | PY4 keep only the digits | A phone number, digits only | py 8 | 2 - Text on the screen |
-| P694 | PY3 does the text start with a title | Is that one of the vets? | py 9 | 2 - Text on the screen |
-| P695 | PY3 rearrange the parts of a date | A date the way letters write it | py 10 | 2 - Text on the screen |
-| P696 | PY4 sort items into two lists | Seen this year, and not | py 11 | 3 - Lists and rows |
-| P697 | PY3 move one item to the front | An emergency goes to the front | py 12 | 3 - Lists and rows |
-| P698 | PY4 a total for each inner list | Each day's takings | py 13 | 3 - Lists and rows |
-| P699 | PY3 every other item, by a slice step | Every other Saturday | py 14 | 3 - Lists and rows |
-| P700 | PY4 the row with the smallest value | Which is the youngest? | py 15 | 3 - Lists and rows |
+| Q1432 | GAPS LEAD, with timestamps subtracted as seconds | The free time between appointments | ex 1 | 1 - Clinics and their vets |
+| Q1433 | HOURS strftime hour, three conditions in the WHERE | Hillcrest's busiest hour | ex 2 | 1 - Clinics and their vets |
+| Q1434 | STAFF UNION ALL of two SELECTs from one table | Comings and goings | ex 3 | 1 - Clinics and their vets |
+| Q1435 | LATEST ROW_NUMBER descending, row 1 per partition | What each rabbit weighed last time | ex 4 | 2 - Owners and pets |
+| Q1436 | DOGCAT INTERSECT and EXCEPT | A dog and a cat, but no rabbit | ex 5 | 2 - Owners and pets |
+| Q1437 | HOWMANY a grouped query grouped again | Once, twice, three times a patient | ex 6 | 2 - Owners and pets |
+| Q1438 | SHARE share of a total by SUM(SUM()) OVER () | What each kind of visit brings in | ex 7 | 3 - Money and time |
+| Q1439 | SMOOTH window frame, ROWS BETWEEN | Riverside's months, smoothed | ex 8 | 3 - Money and time |
+| Q1440 | TILL sums by sign over one day of timestamps | The till on the last day | ex 9 | 3 - Money and time |
+| Q1441 | HOURLATE UPDATE of two timestamps with strftime modifiers | Laura Whitlock will be an hour late **(script)** | ex 10 | 4 - Changing rows |
+| Q1442 | FREQUENT UPDATE FROM a grouped subquery | A care plan for the regulars **(script)** | ex 11 | 4 - Changing rows |
+| Q1443 | PURGE DELETE with NOT EXISTS and a date | Old registrations that came to nothing **(script)** | ex 12 | 4 - Changing rows |
+| Q1444 | MERGE CREATE TABLE AS a self-join, then move and delete | Owners who were entered twice **(script)** | ex 13 | 5 - Procedures |
+| Q1445 | CASCADE BEFORE DELETE trigger that clears child rows | Deleting an appointment takes its bill with it **(script)** | ex 14 | 5 - Procedures |
+| Q1446 | HALFDAY two UPDATEs whose order matters, in a transaction | Riverside shuts at one o'clock **(script)** | ex 15 | 5 - Procedures |
+| P701 | PY3 two results as a list, not a tuple | The lightest and the heaviest | py 1 | 1 - Numbers and times |
+| P702 | PY3 minutes as hours and minutes text | Ninety minutes is 1h 30m | py 2 | 1 - Numbers and times |
+| P703 | PY3 and, or, and the brackets between | Is the clinic open? | py 3 | 1 - Numbers and times |
+| P704 | PY3 a subtraction that stops at zero | Tablets left in the pack | py 4 | 1 - Numbers and times |
+| P705 | PY3 text with a unit to a whole number | Kilos typed in, grams stored | py 5 | 1 - Numbers and times |
+| P706 | PY3 an initial and the last word | P. Chandra on the door | py 6 | 2 - Words |
+| P707 | PY3 the first few words of a text | The start of a long note | py 7 | 2 - Words |
+| P708 | PY4 replace a whole word only | The pet has a new name | py 8 | 2 - Words |
+| P709 | PY3 does the text end with a mark | Is the owner asking something? | py 9 | 2 - Words |
+| P710 | PY4 count the lines that say something | How many lines are in the note? | py 10 | 2 - Words |
+| P711 | PY3 a list without one position | One appointment drops out | py 11 | 3 - Lists |
+| P712 | PY3 sorted by a key, ties by the alphabet | Short names first | py 12 | 3 - Lists |
+| P713 | PY4 pick a column from the rows that match | Just the cats, please | py 13 | 3 - Lists |
+| P714 | PY3 the slots that fit, by range with a step | How many slots fit in the morning? | py 14 | 3 - Lists |
+| P715 | PY4 does any item start before the last one ended | Is the vet double-booked? | py 15 | 3 - Lists |
 
 ## Retired
 
@@ -411,6 +409,36 @@ they still count as asked.
 | Q729 | VIEW views | Stop, do not delete **(script)** | - | retired |
 | Q730 | IDX partial index | One open admission per patient **(script)** | - | retired |
 | Q731 | TMP temp tables | Scratch space that leaves no trace **(script)** | - | retired |
+| Q1417 | TOPTWO RANK per partition over a grouped query | The two busiest vets at each clinic | - | retired |
+| Q1418 | IDLE LEFT JOIN with conditions in ON, IS NULL | Vets who saw nobody in September | - | retired |
+| Q1419 | POWERCUT overlap of a range with two fixed timestamps | The power cut at Hillcrest | - | retired |
+| Q1420 | INSURED COUNT(column) and a percentage with 100.0 | Chipped and insured, by species | - | retired |
+| Q1421 | NAMES GROUP_CONCAT with an ORDER BY inside | Four pets on one line | - | retired |
+| Q1422 | AGES CASE bands grouped, first true branch wins | Puppies, adults and seniors | - | retired |
+| Q1423 | WEEK both ends of a timestamp range closed | One week at Riverside, day by day | - | retired |
+| Q1424 | RUNNING running total, SUM(SUM()) OVER (ORDER BY) | Old Forge's billing as it mounts up | - | retired |
+| Q1425 | BIGSPEND HAVING on a sum three joins from the group | The owners with the biggest bills this year | - | retired |
+| Q1426 | SWAP UPDATE that swaps two values with CASE | Two insurers entered the wrong way round **(script)** | - | retired |
+| Q1427 | UPSERT INSERT ON CONFLICT DO UPDATE on a UNIQUE column | A clinic moves, and a clinic opens **(script)** | - | retired |
+| Q1428 | FOLLOWUP INSERT SELECT of seven columns with strftime modifiers | A check-up two weeks after surgery **(script)** | - | retired |
+| Q1429 | REFUND AFTER UPDATE OF trigger with WHEN, OLD and NEW | Cancel in good time and the money goes back **(script)** | - | retired |
+| Q1430 | SEEN ALTER TABLE, a fill, and an AFTER INSERT trigger | When was each pet last seen? **(script)** | - | retired |
+| Q1431 | SICKDAY two UPDATEs whose order matters, in a transaction | A vet is off sick tomorrow **(script)** | - | retired |
+| P686 | PY3 round to the nearest 50 | Prices end in 00 or 50 | - | retired |
+| P687 | PY4 count the items past a limit | How many are overdue? | - | retired |
+| P688 | PY4 add up only the negatives | How much was given back? | - | retired |
+| P689 | PY4 add up the digits of a text | The digits of a chip number, added up | - | retired |
+| P690 | PY4 a while loop that counts | How many weeks on the diet? | - | retired |
+| P691 | PY3 empty, or nothing but spaces | Is the note blank? | - | retired |
+| P692 | PY3 a line of dashes as long as a title | A title with a line under it | - | retired |
+| P693 | PY4 keep only the digits | A phone number, digits only | - | retired |
+| P694 | PY3 does the text start with a title | Is that one of the vets? | - | retired |
+| P695 | PY3 rearrange the parts of a date | A date the way letters write it | - | retired |
+| P696 | PY4 sort items into two lists | Seen this year, and not | - | retired |
+| P697 | PY3 move one item to the front | An emergency goes to the front | - | retired |
+| P698 | PY4 a total for each inner list | Each day's takings | - | retired |
+| P699 | PY3 every other item, by a slice step | Every other Saturday | - | retired |
+| P700 | PY4 the row with the smallest value | Which is the youngest? | - | retired |
 | Q1402 | BOSS self-join to a parent row, kept by LEFT JOIN | Who answers to whom | - | retired |
 | Q1403 | UNDER recursive CTE down a hierarchy | Everyone under Ruth Jessop | - | retired |
 | Q1404 | CLASH self-join with a half-open overlap test | One vet, two animals, the same minutes | - | retired |
@@ -3162,7 +3190,7 @@ they still count as asked.
   untouched, a or an, the text between brackets; the longest name by a
   key, minutes from pairs of times, enumerate from one, turns with %,
   the latest matching row.
-- **Q1417-Q1431 and P686-P700** current set, the second on the vet-clinic
+- **Q1417-Q1431 and P686-P700** retired set, the second on the vet-clinic
   schema. Ten SQL questions on tools new to these tables and five that
   return to what the first set needed hints on. Reading: the two busiest
   vets at each clinic by RANK partitioned by clinic over a grouped query,
@@ -3192,3 +3220,33 @@ they still count as asked.
   number, startswith with a tuple, a date's parts rearranged; items
   sorted into two lists, one item moved to the front, a total for each
   inner list, a slice with a step, the row with the smallest value.
+- **Q1432-Q1446 and P701-P715** current set, the third on the vet-clinic
+  schema. Ten SQL questions on tools new to these tables and five that
+  return to what the second set needed hints on. Reading: the free time
+  after each of a vet's appointments by LEAD and seconds, Hillcrest's
+  attended appointments by hour of the day with strftime and three
+  conditions, hirings and leavings as one list by UNION ALL, each living
+  rabbit's latest weight by ROW_NUMBER descending, owners of a dog and a
+  cat but no rabbit by INTERSECT and EXCEPT, how many pets came once,
+  twice, up to twelve times by a grouped query grouped again, each
+  reason's share of 2026's billing by SUM(SUM()) OVER (), Riverside's
+  monthly visits with a three-month moving average by ROWS BETWEEN, and
+  the till on the last day by sums that count one sign each. Changing
+  rows: a vet's booked morning moved an hour later, start and end, in the
+  table's format; owners with fourteen attended visits and no plan put
+  on basic by UPDATE ... FROM a grouped subquery; the seventeen owners
+  with no pet registered before 2021 deleted by NOT EXISTS and a date.
+  Procedures: ten owners entered twice merged through a dupes table made
+  by CREATE TABLE ... AS SELECT from a self-join, their fourteen pets
+  moved and the duplicates deleted; a BEFORE DELETE trigger on
+  appointments that deletes the row's treatments and payments first,
+  tested by five deletions; and Riverside's five afternoon bookings moved
+  four days on before one vet's five bookings on that day are cancelled,
+  in one transaction proved by a ROLLBACK. Python, everyday tasks in a
+  vet's terms: two results as a list, minutes as hours and minutes, and
+  with or, a subtraction that stops at zero, kilos as text to whole
+  grams with round; an initial and the last word, the first n words, a
+  whole word replaced, endswith after strip, the lines that are not
+  blank; a list without one position, sorted twice for ties, a column
+  from the rows that match, range with a step and the right stop, a
+  clash between neighbours in a list of pairs.
